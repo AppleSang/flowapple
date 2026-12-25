@@ -39,3 +39,9 @@ export function getUrlCredentials() {
     return null;
   }
 }
+
+export function appendCredentials(url, credentials) {
+  if (!credentials?.sp_dc || !credentials?.sp_key) return url;
+  const query = new URLSearchParams({ sp_dc: credentials.sp_dc, sp_key: credentials.sp_key }).toString();
+  return `${url}${url.includes('?') ? '&' : '?'}${query}`;
+}

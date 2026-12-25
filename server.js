@@ -398,15 +398,24 @@ export function normalizeNowPlaying(raw, now = Date.now()) {
   };
 }
 
-function requestCredentials(request) {
+export function requestCredentials(url, request) {
   const read = name => {
-    const value = request.headers[name];
+    const value = request.headers?.[name];
     return String(Array.isArray(value) ? value[0] : value || '').trim();
   };
-  const spDc = read('x-flowapple-sp-dc');
-  const spKey = read('x-flowapple-sp-key');
+  const spDc = String(url.searchParams.get('sp_dc') || '').trim() || read('x-flowapple-sp-dc');
+  const spKey = String(url.searchParams.get('sp_key') || '').trim() || read('x-flowapple-sp-key');
   if (!spDc || !spKey) throw httpError(401, 'Not authenticated. Log in first.');
   return { spDc, spKey };
+}
+
+export function spotifyProxyUrl(url) {
+  const target = new URL(`https://api.spotify.com/v1${url.pathname.replace('/api/spotify/proxy', '')}`);
+  // Never forward the FlowApple cookies to Spotify.
+  for (const [key, value] of url.searchParams) {
+    if (!['method', 'sp_dc', 'sp_key'].includes(key)) target.searchParams.append(key, value);
+  }
+  return target;
 }
 
 export async function handleRequest(request, response) {
@@ -418,21 +427,23 @@ export async function handleRequest(request, response) {
     }
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     if (url.pathname === '/api/spotify/access-token' && request.method === 'POST') {
-      const { sp_dc, sp_key } = await readBody(request);
-      if (!sp_dc?.trim()) return sendJson(response, 400, { error: 'Enter your sp_dc cookie.' });
-      if (!sp_key?.trim()) return sendJson(response, 400, { error: 'Enter your sp_key cookie.' });
-      const session = await getSession(sp_dc.trim(), sp_key.trim());
+      const body = await readBody(request).catch(() => ({}));
+      const sp_dc = String(url.searchParams.get('sp_dc') || body?.sp_dc || '').trim();
+      const sp_key = String(url.searchParams.get('sp_key') || body?.sp_key || '').trim();
+      if (!sp_dc) return sendJson(response, 400, { error: 'Enter your sp_dc cookie.' });
+      if (!sp_key) return sendJson(response, 400, { error: 'Enter your sp_key cookie.' });
+      const session = await getSession(sp_dc, sp_key);
       return sendJson(response, 200, {
         access_token: session.accessToken,
         expires_in: Math.max(60, Math.floor((session.expiresAt - Date.now()) / 1000))
       });
     }
     if (url.pathname === '/api/spotify/account' && request.method === 'GET') {
-      const credentials = requestCredentials(request);
+      const credentials = requestCredentials(url, request);
       return sendJson(response, 200, await fetchAccount(await getSession(credentials.spDc, credentials.spKey)));
     }
     if (url.pathname === '/api/spotify/player/currently-playing' && request.method === 'GET') {
-      const credentials = requestCredentials(request);
+      const credentials = requestCredentials(url, request);
       const playing = normalizeNowPlaying(await fetchConnectCluster(await getSession(credentials.spDc, credentials.spKey)));
       if (!playing) {
         response.writeHead(204, { 'Cache-Control': 'no-store' });
@@ -441,11 +452,9 @@ export async function handleRequest(request, response) {
       return sendJson(response, 200, playing);
     }
     if (url.pathname === '/api/spotify/proxy') {
-      const credentials = requestCredentials(request);
+      const credentials = requestCredentials(url, request);
       const current = await getSession(credentials.spDc, credentials.spKey);
-      const spotifyPath = url.pathname.replace('/api/spotify/proxy', '');
-      const proxyUrl = new URL(`https://api.spotify.com/v1${spotifyPath}`);
-      for (const [key, value] of url.searchParams) if (key !== 'method') proxyUrl.searchParams.append(key, value);
+      const proxyUrl = spotifyProxyUrl(url);
       const proxyMethod = url.searchParams.get('method') || 'GET';
       const body = proxyMethod === 'GET' || proxyMethod === 'HEAD' ? null : await readBody(request).catch(() => null);
       let proxyResponse;

@@ -1,7 +1,7 @@
 import { SPOTIFY_API_BASE, SpotifyError } from './models.js';
 import { spotifyTokenManager } from './tokenManager.js';
 import { loadCredentials } from './storage.js';
-import { apiUrl } from './config.js';
+import { apiUrl, appendCredentials, getUrlCredentials } from './config.js';
 
 const MAX_RETRIES = 3;
 const BASE_RETRY_DELAY = 2000;
@@ -9,10 +9,12 @@ const BASE_RETRY_DELAY = 2000;
 export class SpotifyClient {
   constructor(tokenManager = spotifyTokenManager) { this.tokenManager = tokenManager; this.rateLimitedUntil = 0; this.useProxy = true; }
 
-  credentialHeaders() {
-    const credentials = this.tokenManager.lastCredentials || this.tokenManager.credentials || loadCredentials();
-    if (!credentials?.sp_dc || !credentials?.sp_key) return {};
-    return { 'X-Flowapple-Sp-Dc': credentials.sp_dc, 'X-Flowapple-Sp-Key': credentials.sp_key };
+  activeCredentials() {
+    return this.tokenManager.lastCredentials || this.tokenManager.credentials || getUrlCredentials() || loadCredentials();
+  }
+
+  withCredentials(url) {
+    return appendCredentials(url, this.activeCredentials());
   }
 
   async request(path, options = {}, retried = false, attempt = 0) {
@@ -26,7 +28,7 @@ export class SpotifyClient {
     try {
       if (this.useProxy) {
         const proxyUrl = `/api/spotify/proxy${path}${path.includes('?') ? '&' : '?'}method=${options.method || 'GET'}`;
-        response = await fetch(apiUrl(proxyUrl), { method: options.method || 'GET', headers: { 'Content-Type': 'application/json', ...this.credentialHeaders() }, body: options.body ? JSON.stringify(options.body) : undefined });
+        response = await fetch(this.withCredentials(apiUrl(proxyUrl)), { method: options.method || 'GET', headers: { 'Content-Type': 'application/json' }, body: options.body ? JSON.stringify(options.body) : undefined });
       } else {
         response = await fetch(`${SPOTIFY_API_BASE}${path}`, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } });
       }
@@ -49,7 +51,7 @@ export class SpotifyClient {
   async getFromServer(path) {
     let response;
     try {
-      response = await fetch(apiUrl(path), { cache: 'no-store', headers: this.credentialHeaders() });
+      response = await fetch(this.withCredentials(apiUrl(path)), { cache: 'no-store' });
     } catch {
       throw new SpotifyError('Network error while contacting FlowApple.');
     }

@@ -41,15 +41,20 @@ https://flowapple.vercel.app/player.html?sp_dc=YOUR_SP_DC&sp_key=YOUR_SP_KEY
 
 Replace `player.html` with `canvas.html` or `lyric.html`. The same format works on
 `https://applesang.github.io/flowapple/player.html?...` and opens the OBS Browser Source directly without
-the login form. URL-encode the values if they contain special characters. Anyone who has the URL can use
-your Spotify cookies, so keep it private and do not show the URL on stream.
+the login form. URL-encode the values if they contain special characters. Cookies from the URL are passed
+as query parameters in every FlowApple API request (`?sp_dc=...&sp_key=...`), are not saved to browser
+storage, and stay in the links between the login page and widget dashboard. Cookies entered in the login
+form are still saved locally.
+
+Anyone who has the URL can use your Spotify cookies, and URLs can be kept in browser history or server
+logs. Keep it private and do not show the URL on stream.
 
 ### Run locally
 1. Install Node.js 24 or newer, open this folder, then run `npm start`.
 2. Open `http://localhost:4173` and log in with fresh cookies.
 
-Stateless API requests send your cookies from this browser to the FlowApple API on each request so Vercel
-Functions work across cold starts. Do not share your cookies or commit them.
+Stateless API requests carry your cookies in the request URL so Vercel Functions work across cold starts.
+Do not share your cookies or commit them.
 
 ## Credit
 - Widget Player Base From Code [Spotify Widget](https://github.com/nuttylmao/spotify-widget) by [NuttyLmao](https://github.com/nuttylmao)

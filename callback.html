@@ -200,13 +200,15 @@
       }
     }
 
-    function goTo(targetPage) {
+    async function goTo(targetPage) {
+      const { getUrlCredentials, appendCredentials } = await import('./spotify/config.js');
+      const credentials = getUrlCredentials();
       if (!clientId || !clientSecret || !refreshToken) {
-        window.location.href = `${targetPage}?cookie=1`;
+        window.location.href = appendCredentials(`${targetPage}?cookie=1`, credentials);
         return;
       }
       const url = `${targetPage}?cid=${encodeURIComponent(clientId)}&cs=${encodeURIComponent(clientSecret)}&rt=${encodeURIComponent(refreshToken)}`;
-      window.location.href = url;
+      window.location.href = appendCredentials(url, credentials);
     }
 
     async function startCookieDashboard() {

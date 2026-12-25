@@ -194,7 +194,7 @@
       </form>
       <div class="cookie-login">
         <h3>Login with Spotify cookies</h3>
-        <p class="cookie-note">sp_dc + sp_key are checked by the FlowApple API (<code>/api</code> on Vercel or <code>npm start</code> locally). On GitHub Pages, this uses <code>https://flowapple.vercel.app</code>. For OBS, append <code>?sp_dc=...&amp;sp_key=...</code> to a widget URL.</p>
+        <p class="cookie-note">sp_dc + sp_key are checked by the FlowApple API (<code>/api</code> on Vercel or <code>npm start</code> locally). On GitHub Pages, this uses <code>https://flowapple.vercel.app</code>. For OBS, append <code>?sp_dc=...&amp;sp_key=...</code> to a widget URL; cookies from the URL are passed in API request URLs and not saved.</p>
         <form id="cookieForm">
           <input type="password" id="spDc" placeholder="sp_dc" autocomplete="off" required><br>
           <input type="password" id="spKey" placeholder="sp_key" autocomplete="off" required><br>
@@ -319,9 +319,11 @@
     import { spotifyTokenManager } from './spotify/tokenManager.js';
     import { spotifyClient } from './spotify/client.js';
     import { loadCredentials } from './spotify/storage.js';
-    import { getUrlCredentials } from './spotify/config.js';
+    import { getUrlCredentials, appendCredentials } from './spotify/config.js';
 
     const cookieForm = document.getElementById('cookieForm');
+    const dashboardLink = document.querySelector('.cookie-actions a');
+    dashboardLink.href = appendCredentials(dashboardLink.getAttribute('href'), getUrlCredentials());
     const cookieStatus = document.getElementById('cookieStatus');
     const cookieAccount = document.getElementById('cookieAccount');
     const logoutButton = document.getElementById('cookieLogout');
@@ -446,14 +448,14 @@
       if (await spotifyTokenManager.autoLogin()) {
         try {
           await showCookieAccount(await spotifyClient.getProfile());
-          setCookieStatus('Restored saved cookie login.', true);
+          setCookieStatus(hadUrl ? 'Logged in with cookies from the URL.' : 'Restored saved cookie login.', true);
         } catch (error) {
           setCookieStatus(error.message || 'Could not restore saved cookie login.');
         }
       } else if (hadUrl) {
         setCookieStatus('The sp_dc/sp_key in the URL were rejected. Copy fresh cookies and update the URL.');
       } else if (loadCredentials()) {
-        setCookieStatus('Saved cookie login found, but the FlowApple API is unreachable. Check the API URL or deploy the server on Vercel.');
+        setCookieStatus('Saved cookie login found, but the FlowApple API is unreachable. Check your connection or deployment.');
       } else {
         setCookieStatus('Saved Spotify cookies expired. Enter fresh sp_dc and sp_key.');
       }

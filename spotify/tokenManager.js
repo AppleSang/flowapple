@@ -12,10 +12,10 @@ export class SpotifyTokenManager {
     this.refreshing = null;
   }
 
-  async login(credentials) {
+  async login(credentials, { persist = true } = {}) {
     await this.refresh(credentials);
     this.credentials = credentials;
-    saveCredentials(credentials);
+    if (persist) saveCredentials(credentials);
   }
 
   async getAccessToken({ forceRefresh = false } = {}) {
@@ -52,7 +52,7 @@ export class SpotifyTokenManager {
     const urlCredentials = getUrlCredentials();
     if (urlCredentials) {
       try {
-        await this.login(urlCredentials);
+        await this.login(urlCredentials, { persist: false });
         return true;
       } catch {
         return false;

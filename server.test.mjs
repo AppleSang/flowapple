@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Readable } from 'node:stream';
-import { totpAt, normalizeNowPlaying, handleRequest } from './server.js';
+import { totpAt, normalizeNowPlaying, handleRequest, requestCredentials, spotifyProxyUrl } from './server.js';
 
 test('Spotify web-player TOTP v61 matches the known test vector', () => {
   assert.equal(totpAt(1777993436 * 1000), '031750');
@@ -57,7 +57,7 @@ test('idle or paused playback is handled safely', () => {
   assert.equal(paused.progress_ms, 5000);
 });
 
-test('stateless API requires credentials in headers and allows them via CORS', async () => {
+test('stateless API requires credentials in URL or headers and allows them via CORS', async () => {
   const server = http.createServer(handleRequest);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -79,6 +79,22 @@ test('stateless API requires credentials in headers and allows them via CORS', a
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('API reads credentials from query params and never forwards them to Spotify', () => {
+  assert.deepEqual(
+    requestCredentials(new URL('http://localhost/api/spotify/account?sp_dc=a%2Bb&sp_key=c%26d'), { headers: {} }),
+    { spDc: 'a+b', spKey: 'c&d' }
+  );
+  assert.deepEqual(
+    requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: { 'x-flowapple-sp-dc': 'H_DC', 'x-flowapple-sp-key': 'H_KEY' } }),
+    { spDc: 'H_DC', spKey: 'H_KEY' }
+  );
+  assert.throws(() => requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: {} }), /Not authenticated/);
+  assert.equal(
+    spotifyProxyUrl(new URL('http://localhost/api/spotify/proxy/me/player?method=GET&market=US&sp_dc=secret&sp_key=secret')).href,
+    'https://api.spotify.com/v1/me/player?market=US'
+  );
 });
 
 test('access-token accepts a pre-parsed Vercel request body', async () => {
