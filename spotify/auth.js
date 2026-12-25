@@ -1,9 +1,10 @@
 import { SpotifyError } from './models.js';
+import { apiUrl } from './config.js';
 
 export async function exchangeWebCookies(credentials) {
   let response;
   try {
-    response = await fetch('/api/spotify/access-token', {
+    response = await fetch(apiUrl('/api/spotify/access-token'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(credentials)

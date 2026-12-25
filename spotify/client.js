@@ -1,5 +1,6 @@
 import { SPOTIFY_API_BASE, SpotifyError } from './models.js';
 import { spotifyTokenManager } from './tokenManager.js';
+import { apiUrl } from './config.js';
 
 const MAX_RETRIES = 3;
 const BASE_RETRY_DELAY = 2000;
@@ -18,7 +19,7 @@ export class SpotifyClient {
     try {
       if (this.useProxy) {
         const proxyUrl = `/api/spotify/proxy${path}${path.includes('?') ? '&' : '?'}method=${options.method || 'GET'}`;
-        response = await fetch(proxyUrl, { method: options.method || 'GET', headers: { 'Content-Type': 'application/json' }, body: options.body ? JSON.stringify(options.body) : undefined });
+        response = await fetch(apiUrl(proxyUrl), { method: options.method || 'GET', headers: { 'Content-Type': 'application/json' }, body: options.body ? JSON.stringify(options.body) : undefined });
       } else {
         response = await fetch(`${SPOTIFY_API_BASE}${path}`, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } });
       }
@@ -41,7 +42,7 @@ export class SpotifyClient {
   async getFromServer(path) {
     let response;
     try {
-      response = await fetch(path, { cache: 'no-store' });
+      response = await fetch(apiUrl(path), { cache: 'no-store' });
     } catch {
       throw new SpotifyError('Network error while contacting FlowApple.');
     }

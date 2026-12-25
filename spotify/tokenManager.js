@@ -50,8 +50,8 @@ export class SpotifyTokenManager {
     try {
       await this.login(saved);
       return true;
-    } catch {
-      clearCredentials();
+    } catch (error) {
+      if ([400, 401, 403].includes(error?.status)) clearCredentials();
       return false;
     }
   }

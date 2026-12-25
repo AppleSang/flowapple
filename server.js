@@ -24,6 +24,18 @@ const ACCOUNT_HASH = '01805c22bd969e0b50158df8de742772f9f6b8c8dc8fd3ba874431f153
 const TOTP_VERSION = 61;
 // Spotify's web player obfuscates its TOTP secret by XORing each byte with (i % 33) + 9.
 const TOTP_KEY = Buffer.from([...',7/*F("rLJ2oxaKL^f+E1xvP@N'].map((char, i) => char.charCodeAt(0) ^ ((i % 33) + 9)).join(''), 'utf8');
+// GitHub Pages can call the local server for cookie login; arbitrary sites cannot.
+const ALLOWED_ORIGIN = /^(https:\/\/applesang\.github\.io|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+
+function applyCors(request, response) {
+  const origin = request.headers.origin;
+  if (!origin || !ALLOWED_ORIGIN.test(origin)) return;
+  response.setHeader('Access-Control-Allow-Origin', origin);
+  response.setHeader('Vary', 'Origin');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  response.setHeader('Access-Control-Allow-Private-Network', 'true');
+}
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -390,6 +402,11 @@ function requireActiveSession() {
 
 async function handleRequest(request, response) {
   try {
+    applyCors(request, response);
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204);
+      return response.end();
+    }
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     if (url.pathname === '/api/spotify/access-token' && request.method === 'POST') {
       const { sp_dc, sp_key } = await readBody(request);
