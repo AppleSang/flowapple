@@ -30,12 +30,23 @@ is an additional option for showing account info and now-playing data through th
 4. The page shows your Spotify account and current playback. Use **Open widget dashboard** to open Player, Canvas, or Lyric in cookie mode.
 
 If you keep using `https://applesang.github.io/flowapple/`, it calls `https://flowapple.vercel.app`
-by default; enter a different Vercel URL in **FlowApple API URL** only if your deployment uses another domain.
-GitHub Pages is static and cannot host `/api/*` itself.
+by default. GitHub Pages is static and cannot host `/api/*` itself.
+
+### Put cookies in the URL (for OBS)
+Paste a widget URL with `sp_dc` and `sp_key` in the query string:
+
+```
+https://flowapple.vercel.app/player.html?sp_dc=YOUR_SP_DC&sp_key=YOUR_SP_KEY
+```
+
+Replace `player.html` with `canvas.html` or `lyric.html`. The same format works on
+`https://applesang.github.io/flowapple/player.html?...` and opens the OBS Browser Source directly without
+the login form. URL-encode the values if they contain special characters. Anyone who has the URL can use
+your Spotify cookies, so keep it private and do not show the URL on stream.
 
 ### Run locally
 1. Install Node.js 24 or newer, open this folder, then run `npm start`.
-2. Open `http://localhost:4173`, leave **FlowApple API URL** blank, and log in with fresh cookies.
+2. Open `http://localhost:4173` and log in with fresh cookies.
 
 Stateless API requests send your cookies from this browser to the FlowApple API on each request so Vercel
 Functions work across cold starts. Do not share your cookies or commit them.

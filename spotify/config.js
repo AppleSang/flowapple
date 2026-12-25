@@ -27,3 +27,15 @@ export function setApiBase(value) {
 export function apiUrl(path) {
   return `${getApiBase()}${path}`;
 }
+
+export function getUrlCredentials() {
+  try {
+    const query = new URLSearchParams(location.search);
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const sp_dc = (query.get('sp_dc') || hash.get('sp_dc') || '').trim();
+    const sp_key = (query.get('sp_key') || hash.get('sp_key') || '').trim();
+    return sp_dc && sp_key ? { sp_dc, sp_key } : null;
+  } catch {
+    return null;
+  }
+}

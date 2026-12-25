@@ -1,5 +1,6 @@
 import { exchangeWebCookies } from './auth.js';
 import { saveCredentials, loadCredentials, clearCredentials } from './storage.js';
+import { getUrlCredentials } from './config.js';
 
 const REFRESH_BUFFER_MS = 60_000;
 
@@ -48,6 +49,15 @@ export class SpotifyTokenManager {
   }
 
   async autoLogin() {
+    const urlCredentials = getUrlCredentials();
+    if (urlCredentials) {
+      try {
+        await this.login(urlCredentials);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     const saved = loadCredentials();
     if (!saved) return false;
     try {
