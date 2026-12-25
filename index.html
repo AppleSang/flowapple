@@ -194,11 +194,11 @@
       </form>
       <div class="cookie-login">
         <h3>Login with Spotify cookies</h3>
-        <p class="cookie-note">sp_dc + sp_key are checked by the FlowApple server (run <code>npm start</code>). On GitHub Pages, this calls <code>http://localhost:4173</code>.</p>
+        <p class="cookie-note">sp_dc + sp_key are checked by the FlowApple API (<code>/api</code> on Vercel or <code>npm start</code> locally). On GitHub Pages, enter your Vercel URL below.</p>
         <form id="cookieForm">
           <input type="password" id="spDc" placeholder="sp_dc" autocomplete="off" required><br>
           <input type="password" id="spKey" placeholder="sp_key" autocomplete="off" required><br>
-          <input type="text" id="apiBase" placeholder="FlowApple server URL (leave blank for default)">
+          <input type="text" id="apiBase" placeholder="FlowApple API URL (leave blank on Vercel/localhost)">
           <button type="submit">Cookie Login</button>
         </form>
         <div id="cookieStatus" class="cookie-status" role="status"></div>
@@ -320,7 +320,7 @@
     import { spotifyTokenManager } from './spotify/tokenManager.js';
     import { spotifyClient } from './spotify/client.js';
     import { loadCredentials } from './spotify/storage.js';
-    import { getApiBase, setApiBase } from './spotify/config.js';
+    import { getApiBase, setApiBase, isStaticHosting } from './spotify/config.js';
 
     const cookieForm = document.getElementById('cookieForm');
     const cookieStatus = document.getElementById('cookieStatus');
@@ -420,7 +420,12 @@
         setCookieStatus('Enter both sp_dc and sp_key.');
         return;
       }
-      setApiBase(apiBaseInput.value);
+      const apiBase = apiBaseInput.value.trim();
+      if (isStaticHosting() && !apiBase) {
+        setCookieStatus('Enter your Vercel deployment URL (for example https://your-project.vercel.app).');
+        return;
+      }
+      setApiBase(apiBase);
       button.disabled = true;
       stopCookiePolling();
       cookieAccount.hidden = true;
@@ -447,6 +452,10 @@
     (async () => {
       const hadSaved = Boolean(loadCredentials());
       if (!hadSaved) return;
+      if (isStaticHosting() && !getApiBase()) {
+        setCookieStatus('Enter your Vercel deployment URL in FlowApple API URL to restore the saved cookie login.');
+        return;
+      }
       if (await spotifyTokenManager.autoLogin()) {
         try {
           setApiBase(apiBaseInput.value);
@@ -456,7 +465,7 @@
           setCookieStatus(error.message || 'Could not restore saved cookie login.');
         }
       } else if (loadCredentials()) {
-        setCookieStatus('Saved cookie login found, but the FlowApple server is unreachable. Run npm start or update the Server URL.');
+        setCookieStatus('Saved cookie login found, but the FlowApple API is unreachable. Check the API URL or deploy the server on Vercel.');
       } else {
         setCookieStatus('Saved Spotify cookies expired. Enter fresh sp_dc and sp_key.');
       }

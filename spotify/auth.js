@@ -10,7 +10,7 @@ export async function exchangeWebCookies(credentials) {
       body: JSON.stringify(credentials)
     });
   } catch {
-    throw new SpotifyError('Unable to reach FlowApple. Check your connection and that the local server is running.');
+    throw new SpotifyError('Unable to reach the FlowApple server. Check your connection or the API URL.');
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new SpotifyError(body.error || 'Spotify rejected these session cookies.', { status: response.status, retryAfter: body.retryAfter });

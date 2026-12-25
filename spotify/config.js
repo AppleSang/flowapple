@@ -1,16 +1,17 @@
 const API_BASE_KEY = 'flowapple_api_base';
-const LOCAL_API = 'http://localhost:4173';
 
-function isLocalHost() {
-  return ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+export function isStaticHosting() {
+  return location.hostname.endsWith('.github.io');
 }
 
 export function getApiBase() {
   try {
     const saved = localStorage.getItem(API_BASE_KEY);
-    if (saved) return saved.replace(/\/+$/, '');
+    const clean = saved?.trim().replace(/\/+$/, '');
+    // Ignore old defaults that pointed GitHub Pages at a local server.
+    if (clean && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean)) return clean;
   } catch { /* ignore */ }
-  return isLocalHost() ? '' : LOCAL_API;
+  return '';
 }
 
 export function setApiBase(value) {

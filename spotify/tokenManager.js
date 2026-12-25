@@ -7,6 +7,7 @@ export class SpotifyTokenManager {
   constructor() {
     this.token = null;
     this.credentials = null;
+    this.lastCredentials = null;
     this.refreshing = null;
   }
 
@@ -30,12 +31,14 @@ export class SpotifyTokenManager {
   async logout() {
     this.token = null;
     this.credentials = null;
+    this.lastCredentials = null;
     clearCredentials();
   }
 
   get expiresAt() { return this.token?.expiresAt || null; }
 
   async refresh(credentials) {
+    this.lastCredentials = credentials;
     if (!this.refreshing) {
       this.refreshing = exchangeWebCookies(credentials).then(result => {
         this.token = { accessToken: result.access_token, expiresAt: Date.now() + (result.expires_in * 1000) };

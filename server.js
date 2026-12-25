@@ -12,7 +12,6 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT || 4173);
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.mp4': 'video/mp4' };
 const tokenCache = new Map();
-let activeKey = null;
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0';
 const WEB_CLIENT_VERSION = '1.3.8.509.g26b6eac7300d';
@@ -33,7 +32,7 @@ function applyCors(request, response) {
   response.setHeader('Access-Control-Allow-Origin', origin);
   response.setHeader('Vary', 'Origin');
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, X-Flowapple-Sp-Dc, X-Flowapple-Sp-Key');
   response.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
 
@@ -59,6 +58,11 @@ export function totpAt(epochMs) {
 }
 
 async function readBody(request) {
+  // Vercel's Node runtime may pre-parse JSON bodies and consume the stream.
+  if (request.body !== undefined) {
+    if (request.body === null || request.body === '') return {};
+    return typeof request.body === 'string' ? JSON.parse(request.body) : request.body;
+  }
   let body = '';
   for await (const chunk of request) {
     body += chunk;
@@ -394,13 +398,18 @@ export function normalizeNowPlaying(raw, now = Date.now()) {
   };
 }
 
-function requireActiveSession() {
-  const session = activeKey ? tokenCache.get(activeKey) : null;
-  if (!session) throw httpError(401, 'Not authenticated. Log in first.');
-  return session;
+function requestCredentials(request) {
+  const read = name => {
+    const value = request.headers[name];
+    return String(Array.isArray(value) ? value[0] : value || '').trim();
+  };
+  const spDc = read('x-flowapple-sp-dc');
+  const spKey = read('x-flowapple-sp-key');
+  if (!spDc || !spKey) throw httpError(401, 'Not authenticated. Log in first.');
+  return { spDc, spKey };
 }
 
-async function handleRequest(request, response) {
+export async function handleRequest(request, response) {
   try {
     applyCors(request, response);
     if (request.method === 'OPTIONS') {
@@ -413,17 +422,18 @@ async function handleRequest(request, response) {
       if (!sp_dc?.trim()) return sendJson(response, 400, { error: 'Enter your sp_dc cookie.' });
       if (!sp_key?.trim()) return sendJson(response, 400, { error: 'Enter your sp_key cookie.' });
       const session = await getSession(sp_dc.trim(), sp_key.trim());
-      activeKey = session.key;
       return sendJson(response, 200, {
         access_token: session.accessToken,
         expires_in: Math.max(60, Math.floor((session.expiresAt - Date.now()) / 1000))
       });
     }
     if (url.pathname === '/api/spotify/account' && request.method === 'GET') {
-      return sendJson(response, 200, await fetchAccount(requireActiveSession()));
+      const credentials = requestCredentials(request);
+      return sendJson(response, 200, await fetchAccount(await getSession(credentials.spDc, credentials.spKey)));
     }
     if (url.pathname === '/api/spotify/player/currently-playing' && request.method === 'GET') {
-      const playing = normalizeNowPlaying(await fetchConnectCluster(requireActiveSession()));
+      const credentials = requestCredentials(request);
+      const playing = normalizeNowPlaying(await fetchConnectCluster(await getSession(credentials.spDc, credentials.spKey)));
       if (!playing) {
         response.writeHead(204, { 'Cache-Control': 'no-store' });
         return response.end();
@@ -431,13 +441,13 @@ async function handleRequest(request, response) {
       return sendJson(response, 200, playing);
     }
     if (url.pathname === '/api/spotify/proxy') {
-      const session = requireActiveSession();
-      const current = await getSession(session.spDc, session.spKey);
+      const credentials = requestCredentials(request);
+      const current = await getSession(credentials.spDc, credentials.spKey);
       const spotifyPath = url.pathname.replace('/api/spotify/proxy', '');
       const proxyUrl = new URL(`https://api.spotify.com/v1${spotifyPath}`);
       for (const [key, value] of url.searchParams) if (key !== 'method') proxyUrl.searchParams.append(key, value);
       const proxyMethod = url.searchParams.get('method') || 'GET';
-      const body = await readBody(request).catch(() => null);
+      const body = proxyMethod === 'GET' || proxyMethod === 'HEAD' ? null : await readBody(request).catch(() => null);
       let proxyResponse;
       try {
         proxyResponse = await fetch(proxyUrl, {
@@ -476,6 +486,6 @@ async function handleRequest(request, response) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (!process.env.VERCEL && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   http.createServer(handleRequest).listen(port, () => console.log(`FlowApple is running at http://localhost:${port}`));
 }

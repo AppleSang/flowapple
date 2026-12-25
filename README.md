@@ -10,7 +10,7 @@
 ## Features
 - Hide On Pause
 - Display Canvas and Lyric
-- Login with Client ID / Client Secret (original flow) or with Spotify cookies `sp_dc` / `sp_key` (local server)
+- Login with Client ID / Client Secret (original flow) or with Spotify cookies `sp_dc` / `sp_key` (local server or Vercel)
 
 
 ## How to install
@@ -21,17 +21,23 @@
 
 ## Cookie login (`sp_dc` / `sp_key`)
 The original Client ID / Client Secret login still works and uses the same old theme. The cookie login
-is an additional option for showing account info and now-playing data through the local Node server.
+is an additional option for showing account info and now-playing data through the FlowApple API.
 
-1. Install Node.js 22 or newer, open this folder, run `npm install` once (only needed if `node_modules` is missing), then `npm start`.
-2. Keep the server running at `http://localhost:4173`. You can open that URL directly, or open
-   `https://applesang.github.io/flowapple/` while the local server is running.
+### Deploy on Vercel (recommended)
+1. Import this repository on [Vercel](https://vercel.com/new) and deploy it (no build command or environment variables needed).
+2. Open your Vercel URL (for example `https://your-project.vercel.app`). The page calls `/api/*` on the same domain.
 3. Copy fresh `sp_dc` and `sp_key` cookies from `open.spotify.com` and enter them in **Login with Spotify cookies**.
 4. The page shows your Spotify account and current playback. Use **Open widget dashboard** to open Player, Canvas, or Lyric in cookie mode.
-5. If the server runs on another port, fill in **FlowApple server URL** (or leave it blank for the default).
 
-Cookie mode requires the local server because Spotify's token endpoint must be called server-side with the `sp_dc` cookie;
-GitHub Pages alone is static and cannot host `/api/spotify/access-token`. Do not share your cookies or commit them.
+If you keep using `https://applesang.github.io/flowapple/`, enter your Vercel URL in **FlowApple API URL**
+first; GitHub Pages is static and cannot host `/api/*` itself.
+
+### Run locally
+1. Install Node.js 24 or newer, open this folder, then run `npm start`.
+2. Open `http://localhost:4173`, leave **FlowApple API URL** blank, and log in with fresh cookies.
+
+Stateless API requests send your cookies from this browser to the FlowApple API on each request so Vercel
+Functions work across cold starts. Do not share your cookies or commit them.
 
 ## Credit
 - Widget Player Base From Code [Spotify Widget](https://github.com/nuttylmao/spotify-widget) by [NuttyLmao](https://github.com/nuttylmao)

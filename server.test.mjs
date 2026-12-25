@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { totpAt, normalizeNowPlaying } from './server.js';
+import http from 'node:http';
+import { Readable } from 'node:stream';
+import { totpAt, normalizeNowPlaying, handleRequest } from './server.js';
 
 test('Spotify web-player TOTP v61 matches the known test vector', () => {
   assert.equal(totpAt(1777993436 * 1000), '031750');
@@ -53,4 +55,49 @@ test('idle or paused playback is handled safely', () => {
   }, 9000);
   assert.equal(paused.is_playing, false);
   assert.equal(paused.progress_ms, 5000);
+});
+
+test('stateless API requires credentials in headers and allows them via CORS', async () => {
+  const server = http.createServer(handleRequest);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const unauthorized = await fetch(`${base}/api/spotify/account`);
+    assert.equal(unauthorized.status, 401);
+    assert.deepEqual(await unauthorized.json(), { error: 'Not authenticated. Log in first.' });
+
+    const preflight = await fetch(`${base}/api/spotify/account`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://applesang.github.io',
+        'Access-Control-Request-Headers': 'x-flowapple-sp-dc, x-flowapple-sp-key'
+      }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://applesang.github.io');
+    assert.match(preflight.headers.get('access-control-allow-headers'), /X-Flowapple-Sp-Dc/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('access-token accepts a pre-parsed Vercel request body', async () => {
+  const request = Readable.from([]);
+  Object.assign(request, {
+    method: 'POST',
+    url: '/api/spotify/access-token',
+    headers: { host: 'localhost' },
+    body: { sp_dc: '', sp_key: '' }
+  });
+  let status;
+  let payload = '';
+  const response = {
+    headersSent: false,
+    setHeader() {},
+    writeHead(code) { status = code; },
+    end(chunk) { if (chunk) payload += chunk; }
+  };
+  await handleRequest(request, response);
+  assert.equal(status, 400);
+  assert.deepEqual(JSON.parse(payload), { error: 'Enter your sp_dc cookie.' });
 });
