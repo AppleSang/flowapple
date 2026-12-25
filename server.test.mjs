@@ -91,6 +91,14 @@ test('API reads credentials from query params and never forwards them to Spotify
     { spDc: 'H_DC', spKey: 'H_KEY' }
   );
   assert.throws(() => requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: {} }), /Not authenticated/);
+  assert.deepEqual(
+    requestCredentials(new URL('http://localhost/api/spotify/account?sp_dc=ONLY_DC'), { headers: {} }),
+    { spDc: 'ONLY_DC', spKey: '' }
+  );
+  assert.deepEqual(
+    requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: { 'x-flowapple-sp-dc': 'H_DC' } }),
+    { spDc: 'H_DC', spKey: '' }
+  );
   assert.equal(
     spotifyProxyUrl(new URL('http://localhost/api/spotify/proxy/me/player?method=GET&market=US&sp_dc=secret&sp_key=secret')).href,
     'https://api.spotify.com/v1/me/player?market=US'

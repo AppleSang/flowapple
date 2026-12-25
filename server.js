@@ -15,7 +15,7 @@ const tokenCache = new Map();
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0';
 const WEB_CLIENT_VERSION = '1.3.8.509.g26b6eac7300d';
-const STALE_COOKIES_MESSAGE = 'Spotify rejected these cookies. Copy fresh sp_dc and sp_key from open.spotify.com.';
+const STALE_COOKIES_MESSAGE = 'Spotify rejected these cookies. Copy a fresh sp_dc from open.spotify.com.';
 const PATHFINDER_URL = 'https://api-partner.spotify.com/pathfinder/v2/query';
 const PROFILE_HASH = '08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0';
 const ACCOUNT_HASH = '01805c22bd969e0b50158df8de742772f9f6b8c8dc8fd3ba874431f153acec0c';
@@ -405,7 +405,7 @@ export function requestCredentials(url, request) {
   };
   const spDc = String(url.searchParams.get('sp_dc') || '').trim() || read('x-flowapple-sp-dc');
   const spKey = String(url.searchParams.get('sp_key') || '').trim() || read('x-flowapple-sp-key');
-  if (!spDc || !spKey) throw httpError(401, 'Not authenticated. Log in first.');
+  if (!spDc) throw httpError(401, 'Not authenticated. Log in first.');
   return { spDc, spKey };
 }
 
@@ -431,7 +431,6 @@ export async function handleRequest(request, response) {
       const sp_dc = String(url.searchParams.get('sp_dc') || body?.sp_dc || '').trim();
       const sp_key = String(url.searchParams.get('sp_key') || body?.sp_key || '').trim();
       if (!sp_dc) return sendJson(response, 400, { error: 'Enter your sp_dc cookie.' });
-      if (!sp_key) return sendJson(response, 400, { error: 'Enter your sp_key cookie.' });
       const session = await getSession(sp_dc, sp_key);
       return sendJson(response, 200, {
         access_token: session.accessToken,

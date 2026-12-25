@@ -201,14 +201,17 @@
     }
 
     async function goTo(targetPage) {
-      const { getUrlCredentials, appendCredentials } = await import('./spotify/config.js');
-      const credentials = getUrlCredentials();
+      const [{ getUrlCredentials, appendCredentials }, { loadCredentials }] = await Promise.all([
+        import('./spotify/config.js'),
+        import('./spotify/storage.js')
+      ]);
       if (!clientId || !clientSecret || !refreshToken) {
+        const credentials = getUrlCredentials() || loadCredentials();
         window.location.href = appendCredentials(`${targetPage}?cookie=1`, credentials);
         return;
       }
       const url = `${targetPage}?cid=${encodeURIComponent(clientId)}&cs=${encodeURIComponent(clientSecret)}&rt=${encodeURIComponent(refreshToken)}`;
-      window.location.href = appendCredentials(url, credentials);
+      window.location.href = appendCredentials(url, getUrlCredentials());
     }
 
     async function startCookieDashboard() {

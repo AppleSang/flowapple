@@ -34,14 +34,16 @@ export function getUrlCredentials() {
     const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
     const sp_dc = (query.get('sp_dc') || hash.get('sp_dc') || '').trim();
     const sp_key = (query.get('sp_key') || hash.get('sp_key') || '').trim();
-    return sp_dc && sp_key ? { sp_dc, sp_key } : null;
+    return sp_dc ? { sp_dc, sp_key } : null;
   } catch {
     return null;
   }
 }
 
 export function appendCredentials(url, credentials) {
-  if (!credentials?.sp_dc || !credentials?.sp_key) return url;
-  const query = new URLSearchParams({ sp_dc: credentials.sp_dc, sp_key: credentials.sp_key }).toString();
+  if (!credentials?.sp_dc) return url;
+  const params = new URLSearchParams({ sp_dc: credentials.sp_dc });
+  if (credentials.sp_key) params.set('sp_key', credentials.sp_key);
+  const query = params.toString();
   return `${url}${url.includes('?') ? '&' : '?'}${query}`;
 }
