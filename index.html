@@ -1,265 +1,162 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<link type="image/png" sizes="96x96" rel="icon" href="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/icons8-music-heart-96.png">
 <head>
-  <meta charset="UTF-8">
-  <title>FlowApple // AppleSang</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FlowApple | Spotify login</title>
   <style>
-    * {
-      box-sizing: border-box;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      height: 100%;
-      font-family: sans-serif;
-    }
-
-    body {
-      overflow-y: auto;
-      background-color: black;
-    }
-
-    #bgVideo {
-      position: fixed;
-      top: 0;
-      left: 0;
-      min-width: 100%;
-      min-height: 100%;
-      object-fit: cover;
-      z-index: -1;
-    }
-
-    .container {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 40px 20px 100px;
-      text-align: center;
-      color: white;
-      text-shadow: 1px 1px 4px #000;
-      min-height: 100vh;
-    }
-
-    .form-box {
-      background-color: rgba(0, 0, 0, 0.6);
-      padding: 30px;
-      border-radius: 12px;
-      margin-bottom: 40px;
-      max-width: 400px;
-      width: 100%;
-    }
-
-    input[type="text"] {
-      width: 100%;
-      padding: 8px;
-      margin: 5px 0;
-      border: none;
-      border-radius: 6px;
-    }
-
-    button {
-      margin-top: 10px;
-      padding: 10px 20px;
-      border: none;
-      background-color: #1DB954;
-      color: white;
-      font-size: 16px;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-
-    button:hover {
-      background-color: #1ed760;
-    }
-
-    .info-boxes {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 20px;
-      width: 100%;
-      max-width: 900px;
-    }
-
-    .info-box {
-      background-color: rgba(0, 0, 0, 0.5);
-      padding: 20px;
-      border-radius: 10px;
-      color: white;
-      text-align: center;
-      overflow-wrap: break-word;
-    }
-
-    .info-box img {
-      max-width: 100%;
-      height: auto;
-      border-radius: 8px;
-      margin-bottom: 10px;
-    }
-
-    .footer {
-      position: relative;
-      margin-top: 40px;
-      color: white;
-      width: 100%;
-      text-align: center;
-      z-index: 1;
-      text-shadow: 1px 1px 4px #000;
-    }
-    .toast-container {
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      z-index: 9999;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .toast {
-      min-width: 260px;
-      max-width: 360px;
-      padding: 14px 18px;
-      background: url("https://raw.githubusercontent.com/AppleSang/Amase-6KLabs/refs/heads/main/texturepack/Dark_Iridescent_Trans_1.webp");
-      backdrop-filter: blur(15px);
-      color: #fff;
-      border-left: 4px solid #ff4d4f;
-      border-radius: 12px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
-      animation: toastIn 0.6s ease forwards;
-      text-align: left;
-    }
-
-    .toast-title {
-      font-weight: 600;
-      margin-bottom: 4px;
-    }
-
-    .toast-message {
-      font-size: 14px;
-      opacity: 0.9;
-      line-height: 1.4;
-    }
-
-    @keyframes toastIn {
-      from { transform: translateX(120%); opacity: 0; }
-      to { transform: translateX(0); opacity: 1; }
-    }
-
-    @keyframes toastOut {
-      to { transform: translateX(120%); opacity: 0; }
-    }
+    :root { color-scheme: dark; } * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; font-family: Arial,sans-serif; background:#101010; color:#fff; display:grid; place-items:center; padding:20px; } .card { width:min(100%,560px); background:#1c1c1c; padding:28px; border-radius:16px; box-shadow:0 15px 45px #0008; } h1 { margin-top:0; } label { display:block; margin:16px 0 6px; } input { width:100%; padding:11px; border:1px solid #555; border-radius:8px; background:#111; color:#fff; } button { margin:18px 8px 0 0; padding:10px 16px; border:0; border-radius:8px; color:#fff; background:#1db954; cursor:pointer; font-weight:bold; } button.secondary { background:#444; } button.danger { background:#b52c37; } button:disabled { opacity:.55; cursor:wait; } #message { min-height:24px; margin-top:18px; } .error { color:#ff9696; } .ok { color:#84eaa8; } #account { display:none; margin-top:22px; padding-top:18px; border-top:1px solid #444; } #profileImage { width:64px; height:64px; border-radius:50%; object-fit:cover; vertical-align:middle; margin-right:12px; } .muted { color:#bbb; font-size:.9rem; } a { color:#84eaa8; } #statusDot { display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle; } .dot-ok { background:#84eaa8; } .dot-err { background:#ff9696; } #profileMeta { margin:8px 0 0; overflow-wrap:anywhere; } #nowPlaying { display:none; gap:14px; align-items:center; margin-top:18px; padding:14px; border-radius:12px; background:#141414; } #trackImage { width:76px; height:76px; border-radius:8px; object-fit:cover; flex:0 0 auto; } #trackImage[hidden] { display:none; } #trackInfo { flex:1; min-width:0; } #trackName { display:block; margin-top:4px; overflow-wrap:anywhere; } #trackArtists, #trackTime { margin:6px 0 0; } #trackProgress { width:100%; height:6px; margin-top:8px; accent-color:#1db954; }
   </style>
 </head>
 <body>
-  <!-- Video background -->
-  <video id="bgVideo" autoplay muted loop>
-    <source src="https://github.com/AppleSang/flowapple/raw/refs/heads/main/texturepack/Honey.mp4" type="video/mp4">
-    Your browser does not support the video tag.
-  </video>
-  <div class="toast-container" id="toastContainer"></div>
-  <!-- Main Content -->
-  <div class="container">
-    <div class="form-box">
-      <img src="https://nuttylmao.github.io/spotify-widget/configure/logo.webp" alt="Spotify Logo" style="width: 200px;"><br><br>
-      <form id="authForm">
-        <input type="text" id="clientId" placeholder="Client ID" required><br>
-        <input type="text" id="clientSecret" placeholder="Client Secret" required><br>
-        <button type="submit">Authorization</button>
-      </form>
-    </div>
-
-    <!-- Additional Info Boxes -->
-    <div class="info-boxes">
-      <div class="info-box">
-        <img src="https://developer.spotify.com/images/guidelines/design/full-logo-framed.svg" alt="Box 1">
-        <p> Step 1: Open <a href="https://developer.spotify.com/dashboard/create" target="_blank" style="color: #1DB954; font-weight: bold; text-decoration: underline;">"Create App" in Spotify Developer</a>. </p>
+  <main class="card">
+    <h1>FlowApple Spotify</h1>
+    <p class="muted">Sign in with your Spotify Web session cookie. Saved cookies persist across reloads.</p>
+    <form id="loginForm">
+      <label for="spDc">sp_dc</label><input id="spDc" type="password" autocomplete="off" required>
+      <label for="spKey">sp_key</label><input id="spKey" type="password" autocomplete="off" required>
+      <button id="loginButton" type="submit">Login</button>
+      <button id="testButton" class="secondary" type="button">Test Connection</button>
+      <button id="logoutButton" class="danger" type="button">Logout</button>
+    </form>
+    <p id="message" role="status"></p>
+    <section id="account">
+      <img id="profileImage" alt="Spotify profile image">
+      <strong id="profileName"></strong>
+      <p id="profileType"></p>
+      <p id="profileMeta" class="muted"></p>
+      <p class="muted"><span id="statusDot"></span><span id="connection">Connected</span><br>Token expires: <span id="expiration"></span></p>
+      <div id="nowPlaying">
+        <img id="trackImage" alt="Album art" hidden>
+        <div id="trackInfo">
+          <span id="trackStatus" class="muted" role="status">Loading playback…</span>
+          <strong id="trackName"></strong>
+          <p id="trackArtists" class="muted"></p>
+          <progress id="trackProgress" max="1" value="0"></progress>
+          <p id="trackTime" class="muted"></p>
+        </div>
       </div>
-      <div class="info-box">
-        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/callback.png" alt="Box 2">
-        <p> Step 2: Fill in the following details </p>
-          <table style="width: 100%; color: white; border-collapse: collapse;">
-    <tr>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">App name</td>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">FlowApple</td>
-    </tr>
-    <tr>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">App description</td>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">Upgrade Your Spotify Experience </td>
-    </tr>
-    <tr>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">Redirect URIs</td>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">https://applesang.github.io/flowapple/callback</td>
-    </tr>
-    <tr>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">API/SDKs?</td>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">Check "Web API"</td>
-    </tr>
-  </table>
-      </div>
-      <div class="info-box">
-  <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/client.png" alt="Box 3">
-
-        <p>Step 3: Click "View Client Secret"</p>
-      </div>
-      <div class="info-box">
-        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/clientid.png" alt="Box 4">
-        <p>Step 4: Copy "Client ID" And Paste In "Client ID" </p>
-      </div>
-      <div class="info-box">
-        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/clientsecret.png" alt="Box 5">
-        <p>Step 5: Copy "Client Secrect" And Paste In "Client Secrect"</p>
-      </div>
-      <div class="info-box">
-        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/auth.png" alt="Box 6">
-        <p>Step 6: Click "Authorization" And Done!</p>
-      </div>
-    </div>
-
-    <!-- Footer -->
-    <div class="footer">
-      <p>👋 Need support? Discord: <a href="https://github.com/applesang" target="_blank" style="color: #1DB954; font-weight: bold; text-decoration: underline;">applesang</a> // Thanks Nutty For <a href="https://github.com/nuttylmao/spotify-widget" target="_blank" style="color: #1DB954; font-weight: bold; text-decoration: underline;">Spotify Widget</a> ❤</p>
-    </div>
-  </div>
-
-  <script>
-    const redirectUri = 'https://applesang.github.io/flowapple/callback';
-
-    document.getElementById('authForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const clientId = document.getElementById('clientId').value.trim();
-      const clientSecret = document.getElementById('clientSecret').value.trim();
-
-      const state = btoa(JSON.stringify({ clientId, clientSecret }));
-      const scope = encodeURIComponent('user-read-playback-state user-read-currently-playing');
-
-      const url = `https://accounts.spotify.com/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scope}&state=${state}`;
-      window.location.href = url;
-    });
-     function showErrorToast(message = 'Something error') {
-      const container = document.getElementById('toastContainer');
-      const toast = document.createElement('div');
-
-      toast.className = 'toast';
-      toast.innerHTML = `
-        <div class="toast-title">🍎 FlowApple 🍎</div>
-        <div class="toast-message">${message}</div>
-      `;
-
-      container.appendChild(toast);
-
-      setTimeout(() => {
-        toast.style.animation = 'toastOut 1.4s ease forwards';
-        toast.addEventListener('animationend', () => toast.remove());
-      }, 20000);
+      <p><a href="callback.html">Open widget dashboard</a></p>
+    </section>
+  </main>
+  <script type="module">
+    import { spotifyTokenManager } from './spotify/tokenManager.js';
+    import { spotifyClient } from './spotify/client.js';
+    const $ = id => document.getElementById(id);
+    const PROFILE_FALLBACK = 'texturepack/icons8-music-heart-96.png';
+    let nowPlayingTimer = null;
+    const setMessage = (message, error = false) => { $('message').textContent = message; $('message').className = error ? 'error' : 'ok'; };
+    const setBusy = busy => document.querySelectorAll('button').forEach(button => button.disabled = busy);
+    const formatTime = ms => {
+      const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+      return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+    };
+    const productLabel = product => {
+      const value = String(product || '').toLowerCase();
+      if (value === 'premium') return 'Premium account';
+      if (value === 'free') return 'Free account';
+      return 'Spotify account';
+    };
+    function renderNowPlaying(data, errorMessage = '') {
+      if (errorMessage || !data?.item) {
+        $('trackImage').hidden = true;
+        $('trackStatus').textContent = errorMessage || 'Nothing playing right now.';
+        $('trackName').textContent = '';
+        $('trackArtists').textContent = '';
+        $('trackProgress').max = 1;
+        $('trackProgress').value = 0;
+        $('trackTime').textContent = '';
+        return;
+      }
+      const item = data.item;
+      const duration = Number(item.duration_ms) || 0;
+      const progress = Number(data.progress_ms) || 0;
+      $('trackImage').hidden = false;
+      $('trackImage').src = item.album?.images?.[0]?.url || PROFILE_FALLBACK;
+      $('trackStatus').textContent = data.is_playing ? (data.device?.name ? `Now playing on ${data.device.name}` : 'Now playing') : 'Paused';
+      $('trackName').textContent = item.name || 'Unknown title';
+      $('trackArtists').textContent = (item.artists || []).map(artist => artist.name).filter(Boolean).join(', ');
+      $('trackProgress').max = Math.max(1, duration);
+      $('trackProgress').value = Math.min(progress, Math.max(1, duration));
+      $('trackTime').textContent = `${formatTime(progress)} / ${formatTime(duration)}`;
     }
-
-    window.addEventListener('DOMContentLoaded', () => {
-      showErrorToast('This widget may have some error. You can report it via discord: applesang');
+    async function refreshNowPlaying() {
+      try {
+        renderNowPlaying(await spotifyClient.getCurrentlyPlaying());
+      } catch (error) {
+        renderNowPlaying(null, error.message || 'Unable to fetch currently playing.');
+      }
+    }
+    function stopNowPlaying() {
+      clearInterval(nowPlayingTimer);
+      nowPlayingTimer = null;
+      $('nowPlaying').style.display = 'none';
+    }
+    function startNowPlaying() {
+      stopNowPlaying();
+      renderNowPlaying(null, 'Loading playback…');
+      $('nowPlaying').style.display = 'flex';
+      refreshNowPlaying();
+      nowPlayingTimer = setInterval(refreshNowPlaying, 5000);
+    }
+    async function showAccount() {
+      try {
+        const profile = await spotifyClient.getProfile();
+        $('profileName').textContent = `Logged in as ${profile.display_name || profile.id}`;
+        $('profileType').textContent = productLabel(profile.product);
+        const details = [];
+        if (profile.id) details.push(`ID: ${profile.id}`);
+        if (profile.followers?.total != null) details.push(`${Number(profile.followers.total).toLocaleString()} followers`);
+        if (profile.following_total != null) details.push(`${Number(profile.following_total).toLocaleString()} following`);
+        if (profile.playlists_total != null) details.push(`${Number(profile.playlists_total).toLocaleString()} public playlists`);
+        $('profileMeta').textContent = details.join(' · ');
+        $('profileImage').src = profile.images?.[0]?.url || PROFILE_FALLBACK;
+        $('expiration').textContent = spotifyTokenManager.expiresAt ? new Date(spotifyTokenManager.expiresAt).toLocaleString() : 'N/A';
+        $('statusDot').className = 'dot-ok';
+        $('connection').textContent = 'Connected';
+        $('account').style.display = 'block';
+        $('loginForm').style.display = 'none';
+        startNowPlaying();
+      } catch (error) {
+        stopNowPlaying();
+        $('profileMeta').textContent = '';
+        $('statusDot').className = 'dot-err';
+        $('connection').textContent = 'Connection failed';
+        $('account').style.display = 'block';
+        $('loginForm').style.display = 'block';
+        setMessage(error.message || 'Unable to fetch profile.', true);
+      }
+    }
+    async function connect(save) {
+      setBusy(true);
+      try {
+        const credentials = { sp_dc: $('spDc').value.trim(), sp_key: $('spKey').value.trim() };
+        if (!credentials.sp_dc) throw new Error('Enter your sp_dc cookie.');
+        if (!credentials.sp_key) throw new Error('Enter your sp_key cookie.');
+        if (save) await spotifyTokenManager.login(credentials); else await spotifyTokenManager.refresh(credentials);
+        if (save) await showAccount(); else setMessage('Connection successful.');
+      } catch (error) { stopNowPlaying(); $('account').style.display = 'none'; setMessage(error.message || 'Unable to connect to Spotify.', true); }
+      finally { setBusy(false); }
+    }
+    $('loginForm').addEventListener('submit', event => { event.preventDefault(); connect(true); });
+    $('testButton').addEventListener('click', () => connect(false));
+    $('logoutButton').addEventListener('click', async () => {
+      stopNowPlaying();
+      await spotifyTokenManager.logout();
+      $('loginForm').reset();
+      $('account').style.display = 'none';
+      $('loginForm').style.display = 'block';
+      $('profileMeta').textContent = '';
+      setMessage('Logged out.');
     });
+    (async () => {
+      try {
+        if (await spotifyTokenManager.autoLogin()) await showAccount();
+      } catch {
+        stopNowPlaying();
+        setMessage('Your saved Spotify session has expired. Please log in again.', true);
+      }
+    })();
   </script>
 </body>
 </html>

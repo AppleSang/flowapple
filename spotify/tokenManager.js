@@ -1,0 +1,60 @@
+import { exchangeWebCookies } from './auth.js';
+import { saveCredentials, loadCredentials, clearCredentials } from './storage.js';
+
+const REFRESH_BUFFER_MS = 60_000;
+
+export class SpotifyTokenManager {
+  constructor() {
+    this.token = null;
+    this.credentials = null;
+    this.refreshing = null;
+  }
+
+  async login(credentials) {
+    await this.refresh(credentials);
+    this.credentials = credentials;
+    saveCredentials(credentials);
+  }
+
+  async getAccessToken({ forceRefresh = false } = {}) {
+    if (!forceRefresh && this.token && Date.now() < this.token.expiresAt - REFRESH_BUFFER_MS) return this.token.accessToken;
+    if (!this.credentials) return null;
+    await this.refresh(this.credentials);
+    return this.token.accessToken;
+  }
+
+  async isLoggedIn() {
+    try { return Boolean(await this.getAccessToken()); } catch { return false; }
+  }
+
+  async logout() {
+    this.token = null;
+    this.credentials = null;
+    clearCredentials();
+  }
+
+  get expiresAt() { return this.token?.expiresAt || null; }
+
+  async refresh(credentials) {
+    if (!this.refreshing) {
+      this.refreshing = exchangeWebCookies(credentials).then(result => {
+        this.token = { accessToken: result.access_token, expiresAt: Date.now() + (result.expires_in * 1000) };
+      }).finally(() => { this.refreshing = null; });
+    }
+    return this.refreshing;
+  }
+
+  async autoLogin() {
+    const saved = loadCredentials();
+    if (!saved) return false;
+    try {
+      await this.login(saved);
+      return true;
+    } catch {
+      clearCredentials();
+      return false;
+    }
+  }
+}
+
+export const spotifyTokenManager = new SpotifyTokenManager();

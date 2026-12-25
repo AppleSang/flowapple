@@ -272,59 +272,30 @@
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { spotifyClient } from './spotify/client.js';
+    import { requireSpotifyLogin } from './spotify/page.js';
+    import { spotifyTokenManager } from './spotify/tokenManager.js';
     const urlParams = new URLSearchParams(window.location.search);
     let hop = parseInt(urlParams.get("hop")) || 5;
-    const cid = urlParams.get("cid") || "";
-    const cs = urlParams.get("cs") || "";
-    let rt = urlParams.get("rt") || ""; 
 	let lastProgressMs = 0;
 	let idleCounter = 0;
-    let access_token = "";
     let currentState = false;
     let currentSongUri = "";
     let lyricData = null;
     let currentTrackId = null;
     let updateLyricInterval = null;
 
-    async function RefreshAccessToken() {
-      const body = new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: rt,
-        client_id: cid
-      });
-
-      const res = await fetch("https://accounts.spotify.com/api/token", {
-        method: "POST",
-        headers: {
-          Authorization: "Basic " + btoa(cid + ":" + cs),
-          "Content-Type": "application/x-www-form-urlencoded"
-        },
-        body: body.toString()
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        access_token = data.access_token;
-      }
-    }
-
     async function GetCurrentlyPlaying() {
       try {
-        const res = await fetch("https://api.spotify.com/v1/me/player/currently-playing", {
-          headers: { Authorization: `Bearer ${access_token}` }
-        });
-
-        if (res.ok) {
-          const data = await res.json();
+        const data = await spotifyClient.getCurrentlyPlaying();
+        if (data) {
           UpdatePlayer(data);
-        } else if (res.status === 401) {
-          await RefreshAccessToken();
         }
 
-        setTimeout(GetCurrentlyPlaying, 1000);
+        setTimeout(GetCurrentlyPlaying, 3000);
       } catch {
-        setTimeout(GetCurrentlyPlaying, 2000);
+        setTimeout(GetCurrentlyPlaying, 15000);
       }
     }
 
@@ -598,8 +569,14 @@ function updateLyricByProgress(progress_ms) {
     window.addEventListener("resize", resize);
     resize();
 
-    RefreshAccessToken();
-    GetCurrentlyPlaying();
+    if (await requireSpotifyLogin()) {
+      const logoutButton = document.createElement('button');
+      logoutButton.textContent = 'Spotify Logout';
+      logoutButton.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;padding:6px 9px;border:0;border-radius:6px;background:#222;color:white;opacity:.75;cursor:pointer';
+      logoutButton.onclick = async () => { await spotifyTokenManager.logout(); window.location.reload(); };
+      document.body.append(logoutButton);
+      GetCurrentlyPlaying();
+    }
   </script>
 </body>
 </html>
