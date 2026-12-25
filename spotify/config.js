@@ -1,4 +1,5 @@
 const API_BASE_KEY = 'flowapple_api_base';
+const DEFAULT_REMOTE_API = 'https://flowapple.vercel.app';
 
 export function isStaticHosting() {
   return location.hostname.endsWith('.github.io');
@@ -11,7 +12,7 @@ export function getApiBase() {
     // Ignore old defaults that pointed GitHub Pages at a local server.
     if (clean && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean)) return clean;
   } catch { /* ignore */ }
-  return '';
+  return isStaticHosting() ? DEFAULT_REMOTE_API : '';
 }
 
 export function setApiBase(value) {

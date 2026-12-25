@@ -29,8 +29,9 @@ is an additional option for showing account info and now-playing data through th
 3. Copy fresh `sp_dc` and `sp_key` cookies from `open.spotify.com` and enter them in **Login with Spotify cookies**.
 4. The page shows your Spotify account and current playback. Use **Open widget dashboard** to open Player, Canvas, or Lyric in cookie mode.
 
-If you keep using `https://applesang.github.io/flowapple/`, enter your Vercel URL in **FlowApple API URL**
-first; GitHub Pages is static and cannot host `/api/*` itself.
+If you keep using `https://applesang.github.io/flowapple/`, it calls `https://flowapple.vercel.app`
+by default; enter a different Vercel URL in **FlowApple API URL** only if your deployment uses another domain.
+GitHub Pages is static and cannot host `/api/*` itself.
 
 ### Run locally
 1. Install Node.js 24 or newer, open this folder, then run `npm start`.
