@@ -2,10 +2,7 @@ const STORAGE_KEY = 'flowapple_spotify_credentials';
 
 export function saveCredentials(credentials) {
   try {
-    const data = JSON.stringify({
-      sp_dc: credentials.sp_dc || '',
-      sp_key: credentials.sp_key || ''
-    });
+    const data = JSON.stringify({ sp_dc: credentials.sp_dc || '' });
     localStorage.setItem(STORAGE_KEY, btoa(unescape(encodeURIComponent(data))));
     return true;
   } catch {
@@ -17,7 +14,8 @@ export function loadCredentials() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return JSON.parse(decodeURIComponent(escape(atob(raw))));
+    const parsed = JSON.parse(decodeURIComponent(escape(atob(raw))));
+    return parsed?.sp_dc ? { sp_dc: parsed.sp_dc } : null;
   } catch {
     return null;
   }

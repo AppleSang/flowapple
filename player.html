@@ -286,6 +286,7 @@
     let lyricData = null;
     let currentTrackId = null;
     let updateLyricInterval = null;
+    let spotifyCookieClient = null;
 
     async function RefreshAccessToken() {
       const body = new URLSearchParams({
@@ -339,21 +340,23 @@
     }
 
     async function startCookieMode() {
-      const [{ spotifyClient }, { requireSpotifyLogin }, { spotifyTokenManager }] = await Promise.all([
+      const [{ spotifyClient }, { requireSpotifyLogin }] = await Promise.all([
         import('./spotify/client.js'),
-        import('./spotify/page.js'),
-        import('./spotify/tokenManager.js')
+        import('./spotify/page.js')
       ]);
       if (!(await requireSpotifyLogin())) return;
-      const logoutButton = document.createElement('button');
-      logoutButton.textContent = 'Spotify Logout';
-      logoutButton.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;padding:6px 9px;border:0;border-radius:6px;background:#222;color:white;opacity:.75;cursor:pointer';
-      logoutButton.onclick = async () => { await spotifyTokenManager.logout(); window.location.reload(); };
-      document.body.append(logoutButton);
+      spotifyCookieClient = spotifyClient;
       GetCurrentlyPlayingWithCookies(spotifyClient);
     }
 
-    async function fetchLyrics(trackId) {
+    async function fetchLyrics(trackId, imageUrl = "") {
+      if (spotifyCookieClient) {
+        try {
+          return await spotifyCookieClient.getLyrics(trackId, imageUrl);
+        } catch {
+          return null;
+        }
+      }
       try {
         const res = await fetch(`https://spotify-fetcher-orpin.vercel.app/lyric?trackId=${trackId}`);
         if (!res.ok) throw new Error("Không thể tải lời bài hát");
@@ -491,7 +494,7 @@ function updateLyricByProgress(progress_ms) {
 
     if (trackId !== currentTrackId) {
       currentTrackId = trackId;
-      lyricData = await fetchLyrics(trackId);
+      lyricData = await fetchLyrics(currentTrackId, albumArt);
     }
   }
 
@@ -515,8 +518,29 @@ function updateLyricByProgress(progress_ms) {
 
 
     async function loadCanvasVideo(trackId) {
-      const videoUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
       const video = document.getElementById("canvasVideo");
+
+      if (spotifyCookieClient) {
+        try {
+          const canvas = await spotifyCookieClient.getCanvas(trackId);
+          if (canvas?.url && (String(canvas.type || "").startsWith("VIDEO") || canvas.url.includes(".mp4"))) {
+            video.src = canvas.url;
+            video.style.display = "block";
+            video.play().catch(() => {});
+          } else {
+            video.pause();
+            video.src = "";
+            video.style.display = "none";
+          }
+        } catch {
+          video.pause();
+          video.src = "";
+          video.style.display = "none";
+        }
+        return;
+      }
+
+      const videoUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
 
       try {
         const res = await fetch(videoUrl, { method: 'HEAD' });

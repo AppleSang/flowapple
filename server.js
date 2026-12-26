@@ -17,6 +17,8 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const WEB_CLIENT_VERSION = '1.3.8.509.g26b6eac7300d';
 const STALE_COOKIES_MESSAGE = 'Spotify rejected these cookies. Copy a fresh sp_dc from open.spotify.com.';
 const PATHFINDER_URL = 'https://api-partner.spotify.com/pathfinder/v2/query';
+const LYRICS_BASE = 'https://spclient.wg.spotify.com/color-lyrics/v2';
+const CANVAS_HASH = '575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f';
 const PROFILE_HASH = '08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0';
 const ACCOUNT_HASH = '01805c22bd969e0b50158df8de742772f9f6b8c8dc8fd3ba874431f153acec0c';
 
@@ -32,7 +34,7 @@ function applyCors(request, response) {
   response.setHeader('Access-Control-Allow-Origin', origin);
   response.setHeader('Vary', 'Origin');
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, X-Flowapple-Sp-Dc, X-Flowapple-Sp-Key');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, X-Flowapple-Sp-Dc');
   response.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
 
@@ -105,7 +107,6 @@ async function requestWebToken(spDc) {
         Accept: 'application/json',
         Referer: 'https://open.spotify.com/',
         'App-Platform': 'WebPlayer',
-        // Spotify's web token no longer reads sp_key; it stays accepted for existing clients.
         Cookie: `sp_dc=${spDc}`
       },
       signal: AbortSignal.timeout(12_000)
@@ -129,15 +130,15 @@ async function requestWebToken(spDc) {
   };
 }
 
-function sessionKey(spDc, spKey) {
-  return createHash('sha256').update(`${spDc}\n${spKey}`).digest('hex');
+function sessionKey(spDc) {
+  return createHash('sha256').update(spDc).digest('hex');
 }
 
-async function getSession(spDc, spKey, force = false) {
-  const key = sessionKey(spDc, spKey);
+async function getSession(spDc, force = false) {
+  const key = sessionKey(spDc);
   let session = tokenCache.get(key);
   if (!session) {
-    session = { key, spDc, spKey, deviceId: randomBytes(16).toString('hex'), accessToken: null, clientId: '', expiresAt: 0, clientToken: null, clientTokenExpiresAt: 0 };
+    session = { key, spDc, deviceId: randomBytes(16).toString('hex'), accessToken: null, clientId: '', expiresAt: 0, clientToken: null, clientTokenExpiresAt: 0 };
     tokenCache.set(key, session);
   }
   if (!force && session.accessToken && session.expiresAt > Date.now() + 120_000) return session;
@@ -206,7 +207,7 @@ async function readSpotifyJson(response, label) {
 }
 
 async function internalFetch(session, url, options = {}, retried = false) {
-  const current = await getSession(session.spDc, session.spKey, retried);
+  const current = await getSession(session.spDc, retried);
   const clientToken = await getClientToken(current);
   const headers = {
     Accept: 'application/json',
@@ -231,13 +232,43 @@ async function internalFetch(session, url, options = {}, retried = false) {
   return response;
 }
 
-async function pathfinder(session, operationName, sha256Hash) {
+async function pathfinder(session, operationName, sha256Hash, variables = {}) {
   const response = await internalFetch(session, PATHFINDER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json;charset=UTF-8' },
-    body: JSON.stringify({ variables: {}, operationName, extensions: { persistedQuery: { version: 1, sha256Hash } } })
+    body: JSON.stringify({ variables, operationName, extensions: { persistedQuery: { version: 1, sha256Hash } } })
   });
   return readSpotifyJson(response, operationName);
+}
+
+export function lyricsUrl(trackId, image = '') {
+  const path = `/track/${encodeURIComponent(trackId)}${image ? `/image/${encodeURIComponent(image)}` : ''}`;
+  return `${LYRICS_BASE}${path}?${new URLSearchParams({ format: 'json', vocalRemoval: 'false' })}`;
+}
+
+async function fetchLyrics(session, trackId, image = '') {
+  const response = await internalFetch(session, lyricsUrl(trackId, image));
+  if (response.status === 404) {
+    await response.arrayBuffer().catch(() => {});
+    return { lyrics: [] };
+  }
+  const body = await readSpotifyJson(response, 'lyrics');
+  const lines = Array.isArray(body?.lyrics?.lines) ? body.lyrics.lines : [];
+  return { lyrics: lines.map(line => ({ startTimeMs: line.startTimeMs, words: line.words })) };
+}
+
+async function fetchCanvas(session, trackId) {
+  const body = await pathfinder(session, 'canvas', CANVAS_HASH, { trackUri: `spotify:track:${trackId}` });
+  const errors = body?.errors || [];
+  if (errors.some(error => /not authorized|unauthorized/i.test(error?.message || ''))) throw httpError(401, STALE_COOKIES_MESSAGE);
+  const canvas = body?.data?.trackUnion?.canvas;
+  return { url: canvas?.url || null, type: canvas?.type || null };
+}
+
+function requireTrackId(url) {
+  const trackId = String(url.searchParams.get('trackId') || '').trim();
+  if (!/^[A-Za-z0-9]+$/.test(trackId)) throw httpError(400, 'Enter a valid Spotify trackId.');
+  return trackId;
 }
 
 async function fetchAccount(session) {
@@ -327,7 +358,7 @@ function openDealer(accessToken) {
 }
 
 async function fetchConnectCluster(session) {
-  const current = await getSession(session.spDc, session.spKey);
+  const current = await getSession(session.spDc);
   const { socket, connectionId } = await openDealer(current.accessToken);
   const url = `https://spclient.wg.spotify.com/connect-state/v1/devices/${session.deviceId}-observer`;
   const observerHeaders = { 'X-Spotify-Connection-Id': connectionId };
@@ -404,9 +435,8 @@ export function requestCredentials(url, request) {
     return String(Array.isArray(value) ? value[0] : value || '').trim();
   };
   const spDc = String(url.searchParams.get('sp_dc') || '').trim() || read('x-flowapple-sp-dc');
-  const spKey = String(url.searchParams.get('sp_key') || '').trim() || read('x-flowapple-sp-key');
   if (!spDc) throw httpError(401, 'Not authenticated. Log in first.');
-  return { spDc, spKey };
+  return { spDc };
 }
 
 export function spotifyProxyUrl(url) {
@@ -429,9 +459,8 @@ export async function handleRequest(request, response) {
     if (url.pathname === '/api/spotify/access-token' && request.method === 'POST') {
       const body = await readBody(request).catch(() => ({}));
       const sp_dc = String(url.searchParams.get('sp_dc') || body?.sp_dc || '').trim();
-      const sp_key = String(url.searchParams.get('sp_key') || body?.sp_key || '').trim();
       if (!sp_dc) return sendJson(response, 400, { error: 'Enter your sp_dc cookie.' });
-      const session = await getSession(sp_dc, sp_key);
+      const session = await getSession(sp_dc);
       return sendJson(response, 200, {
         access_token: session.accessToken,
         expires_in: Math.max(60, Math.floor((session.expiresAt - Date.now()) / 1000))
@@ -439,20 +468,32 @@ export async function handleRequest(request, response) {
     }
     if (url.pathname === '/api/spotify/account' && request.method === 'GET') {
       const credentials = requestCredentials(url, request);
-      return sendJson(response, 200, await fetchAccount(await getSession(credentials.spDc, credentials.spKey)));
+      return sendJson(response, 200, await fetchAccount(await getSession(credentials.spDc)));
     }
     if (url.pathname === '/api/spotify/player/currently-playing' && request.method === 'GET') {
       const credentials = requestCredentials(url, request);
-      const playing = normalizeNowPlaying(await fetchConnectCluster(await getSession(credentials.spDc, credentials.spKey)));
+      const playing = normalizeNowPlaying(await fetchConnectCluster(await getSession(credentials.spDc)));
       if (!playing) {
         response.writeHead(204, { 'Cache-Control': 'no-store' });
         return response.end();
       }
       return sendJson(response, 200, playing);
     }
+    if (url.pathname === '/api/spotify/lyrics' && request.method === 'GET') {
+      const credentials = requestCredentials(url, request);
+      const trackId = requireTrackId(url);
+      const rawImage = String(url.searchParams.get('image') || '').trim();
+      const image = /^https?:\/\//i.test(rawImage) ? rawImage : '';
+      return sendJson(response, 200, await fetchLyrics(await getSession(credentials.spDc), trackId, image));
+    }
+    if (url.pathname === '/api/spotify/canvas' && request.method === 'GET') {
+      const credentials = requestCredentials(url, request);
+      const trackId = requireTrackId(url);
+      return sendJson(response, 200, await fetchCanvas(await getSession(credentials.spDc), trackId));
+    }
     if (url.pathname === '/api/spotify/proxy') {
       const credentials = requestCredentials(url, request);
-      const current = await getSession(credentials.spDc, credentials.spKey);
+      const current = await getSession(credentials.spDc);
       const proxyUrl = spotifyProxyUrl(url);
       const proxyMethod = url.searchParams.get('method') || 'GET';
       const body = proxyMethod === 'GET' || proxyMethod === 'HEAD' ? null : await readBody(request).catch(() => null);

@@ -36,7 +36,15 @@
       return new Promise(resolve => setTimeout(resolve, ms));
     }
 
-    async function fetchLyrics(trackId) {
+    async function fetchLyrics(trackId, imageUrl = '') {
+      if (lyricClient) {
+        try {
+          return await lyricClient.getLyrics(trackId, imageUrl);
+        } catch (err) {
+          console.error(err);
+          return null;
+        }
+      }
       const url = `https://spotify-fetcher-orpin.vercel.app/lyric?trackId=${encodeURIComponent(trackId)}`;
       try {
         const res = await fetch(url);
@@ -91,6 +99,7 @@
     let currentTrackId = null;
     let tokenGlobal = null;
     let updateLyricInterval = null;
+    let lyricClient = null;
 
     // Hàm hiển thị lyric theo thời gian progress_ms từ spotify
     function updateLyricByProgress(progress_ms) {
@@ -145,13 +154,15 @@
           import('./spotify/page.js')
         ]);
         if (!(await requireSpotifyLogin())) return;
+        lyricClient = spotifyClient;
         getTrackInfo = async () => {
           try {
             const data = await spotifyClient.getCurrentlyPlaying();
             return {
               id: data?.item?.id || null,
               name: data?.item?.name || null,
-              progress_ms: data?.progress_ms || 0
+              progress_ms: data?.progress_ms || 0,
+              image: data?.item?.album?.images?.[0]?.url || data?.item?.images?.[0]?.url || ''
             };
           } catch (err) {
             console.error(err);
@@ -165,7 +176,7 @@
         if (trackInfo && trackInfo.id) {
           if (trackInfo.id !== currentTrackId) {
             currentTrackId = trackInfo.id;
-            lyricData = await fetchLyrics(currentTrackId);
+            lyricData = await fetchLyrics(currentTrackId, trackInfo.image);
 
             // Cập nhật title web
             document.title = lyricData?.title || trackInfo.name || "FlowApple // Lyric";

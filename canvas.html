@@ -85,7 +85,7 @@
       return { id: data.item.id, name: data.item.name };
     }
 
-    async function updateMedia(trackId, trackName, accessToken, albumArtOverride = '') {
+    async function updateMedia(trackId, trackName, accessToken, albumArtOverride = '', cookieClient = null) {
   if (trackId === lastTrackId || !trackId || isAnimating) return;
   isAnimating = true;
 
@@ -110,18 +110,37 @@
     // Tạm thời hiển thị album art
     player.innerHTML = `<img src="${albumArt}" alt="Album art" />`;
 
-    // 2️⃣ Kiểm tra canvas từ spotify-fetcher
-    const canvasUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
-    const headRes = await fetch(canvasUrl, { method: 'HEAD' });
-    const contentType = headRes.headers.get('Content-Type');
+    if (cookieClient) {
+      let canvas = null;
+      try {
+        canvas = await cookieClient.getCanvas(trackId);
+      } catch (err) {
+        console.warn(err);
+      }
+      if (canvas?.url) {
+        const isVideo = String(canvas.type || '').startsWith('VIDEO') || canvas.url.includes('.mp4');
+        player.innerHTML = isVideo
+          ? `
+        <video src="${canvas.url}" autoplay muted loop playsinline
+          style="background:transparent"
+          onerror="console.error('❌ Canvas video failed to load')"></video>
+      `
+          : `<img src="${canvas.url}" alt="Canvas" />`;
+      }
+    } else {
+      // 2️⃣ Kiểm tra canvas từ spotify-fetcher
+      const canvasUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
+      const headRes = await fetch(canvasUrl, { method: 'HEAD' });
+      const contentType = headRes.headers.get('Content-Type');
 
-    // 3️⃣ Nếu có video/gif thì thay thế album art
-    if (contentType && (contentType.includes('video') || contentType.includes('gif'))) {
-      player.innerHTML = `
+      // 3️⃣ Nếu có video/gif thì thay thế album art
+      if (contentType && (contentType.includes('video') || contentType.includes('gif'))) {
+        player.innerHTML = `
         <video src="${canvasUrl}" autoplay muted loop playsinline
           style="background:transparent"
           onerror="console.error('❌ Canvas video failed to load')"></video>
       `;
+      }
     }
 
     // Hiệu ứng zoom-in
@@ -151,7 +170,7 @@
           const now = await spotifyClient.getCurrentlyPlaying();
           if (now?.item) {
             const albumArt = now.item.album?.images?.[0]?.url || now.item.images?.[0]?.url || '';
-            updateMedia(now.item.id, now.item.name, null, albumArt);
+            updateMedia(now.item.id, now.item.name, null, albumArt, spotifyClient);
           }
         } catch (error) {
           console.warn(error.message);

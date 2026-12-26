@@ -69,6 +69,12 @@ export class SpotifyClient {
   get(path) { return this.request(path).then(response => response.status === 204 ? null : response.json()); }
   getProfile() { return this.getFromServer('/api/spotify/account'); }
   getCurrentlyPlaying() { return this.getFromServer('/api/spotify/player/currently-playing'); }
+  getLyrics(trackId, imageUrl = '') {
+    const query = new URLSearchParams({ trackId });
+    if (imageUrl) query.set('image', imageUrl);
+    return this.getFromServer(`/api/spotify/lyrics?${query}`);
+  }
+  getCanvas(trackId) { return this.getFromServer(`/api/spotify/canvas?trackId=${encodeURIComponent(trackId)}`); }
   getTrack(id) { return this.get(`/tracks/${encodeURIComponent(id)}`); }
 }
 
