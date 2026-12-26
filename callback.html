@@ -143,6 +143,30 @@
 
   <script>
     let clientId, clientSecret, refreshToken;
+    let warningPopupShown = false;
+
+    function showWarningPopup() {
+      if (warningPopupShown) return;
+      warningPopupShown = true;
+      const popup = document.getElementById('popup');
+      const closeBtn = document.getElementById('popup-close');
+      popup.style.display = 'flex';
+      let seconds = 5;
+      closeBtn.textContent = `Close (${seconds}s)`;
+      const interval = setInterval(() => {
+        seconds--;
+        closeBtn.textContent = `Close (${seconds}s)`;
+        if (seconds <= 0) {
+          clearInterval(interval);
+          closeBtn.disabled = false;
+          closeBtn.classList.add('enabled');
+          closeBtn.textContent = 'Close';
+          closeBtn.onclick = () => {
+            popup.style.display = 'none';
+          };
+        }
+      }, 1000);
+    }
 
     async function getRefreshToken() {
       const params = new URLSearchParams(window.location.search);
@@ -170,27 +194,6 @@
         document.getElementById('status').textContent = '✅ Logged in with Spotify ✅';
         document.getElementById('output').textContent = 'Choose Mode:';
         document.getElementById('menu').style.display = 'block';
-
-        // Show popup and start countdown
-        const popup = document.getElementById('popup');
-        const closeBtn = document.getElementById('popup-close');
-        popup.style.display = 'flex';
-
-        let seconds = 5;
-        closeBtn.textContent = `Close (${seconds}s)`;
-        const interval = setInterval(() => {
-          seconds--;
-          closeBtn.textContent = `Close (${seconds}s)`;
-          if (seconds <= 0) {
-            clearInterval(interval);
-            closeBtn.disabled = false;
-            closeBtn.classList.add('enabled');
-            closeBtn.textContent = 'Close';
-            closeBtn.onclick = () => {
-              popup.style.display = 'none';
-            };
-          }
-        }, 1000);
       } else {
         document.getElementById('output').textContent = '❌ Failed to get refresh token. Redirecting...';
         console.error(data);
@@ -207,7 +210,7 @@
       ]);
       if (!clientId || !clientSecret || !refreshToken) {
         const credentials = getUrlCredentials() || loadCredentials();
-        window.location.href = appendCredentials(`${targetPage}?cookie=1`, credentials);
+        window.location.href = appendCredentials(`${targetPage}`, credentials);
         return;
       }
       const url = `${targetPage}?cid=${encodeURIComponent(clientId)}&cs=${encodeURIComponent(clientSecret)}&rt=${encodeURIComponent(refreshToken)}`;
@@ -234,6 +237,7 @@
       }
     }
 
+    showWarningPopup();
     if (new URLSearchParams(window.location.search).has('code')) {
       getRefreshToken();
     } else {

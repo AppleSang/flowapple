@@ -184,7 +184,7 @@
             // Bỏ interval cũ nếu có
             if (updateLyricInterval) clearInterval(updateLyricInterval);
 
-            // Cập nhật lyric theo progress_ms liên tục mỗi 300ms
+            // Cập nhật lyric theo progress_ms liên tục mỗi 250ms
             updateLyricByProgress(trackInfo.progress_ms); // cập nhật ngay
             updateLyricInterval = setInterval(async () => {
               const currentTrack = await getTrackInfo();
@@ -195,7 +195,7 @@
                 clearInterval(updateLyricInterval);
                 updateLyricInterval = null;
               }
-            }, 300);
+            }, 250);
           } else {
             // Track không đổi, cập nhật title nếu chưa có
             if (document.title === "FlowApple // Lyric") {
@@ -216,7 +216,7 @@
       }
 
       await checkCurrentTrackLoop();
-      setInterval(checkCurrentTrackLoop, 2000);
+      setInterval(checkCurrentTrackLoop, 250);
     }
 
     init();

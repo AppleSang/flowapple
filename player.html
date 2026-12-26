@@ -323,9 +323,9 @@
           await RefreshAccessToken();
         }
 
-        setTimeout(GetCurrentlyPlaying, 1000);
+        setTimeout(GetCurrentlyPlaying, 250);
       } catch {
-        setTimeout(GetCurrentlyPlaying, 2000);
+        setTimeout(GetCurrentlyPlaying, 250);
       }
     }
 
@@ -333,9 +333,9 @@
       try {
         const data = await spotifyClient.getCurrentlyPlaying();
         if (data) UpdatePlayer(data);
-        setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), 3000);
+        setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), 250);
       } catch {
-        setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), 15000);
+        setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), 250);
       }
     }
 

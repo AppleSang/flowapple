@@ -164,6 +164,7 @@
     .cookie-account[hidden] { display: none; }
     .cookie-profile { display: flex; align-items: center; gap: 10px; text-align: left; }
     .cookie-profile img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+    .cookie-greeting { font-size: 13px; color: #ddd; line-height: 1.35; }
     .cookie-muted { color: #ccc; font-size: 12px; line-height: 1.35; }
     .cookie-now { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.15); text-align: left; }
     .cookie-now img { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; }
@@ -174,6 +175,14 @@
     .cookie-actions button { background: #555; }
     .cookie-actions a:hover { background: #1ed760; }
     .cookie-actions button:hover { background: #6b6b6b; }
+    .cookie-form-buttons { display: flex; gap: 8px; margin-top: 5px; }
+    .cookie-form-buttons button { flex: 1; margin-top: 5px; padding: 10px 8px; }
+    .dump-popup { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.75); }
+    .dump-popup[hidden] { display: none; }
+    .dump-popup-content { width: min(100%, 720px); max-height: 90vh; overflow: auto; padding: 22px; border-radius: 14px; background: #181818; color: #fff; text-align: center; box-shadow: 0 20px 60px #000; }
+    .dump-popup-content p { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: #ddd; }
+    .dump-popup-content video { display: block; width: 100%; max-height: 65vh; margin-top: 12px; border-radius: 10px; background: #000; }
+    .dump-popup-content button { margin-top: 14px; }
   </style>
 </head>
 <body>
@@ -197,15 +206,18 @@
         <p class="cookie-note">sp_dc is checked by the FlowApple API (<code>/api</code> on Vercel or <code>npm start</code> locally). On GitHub Pages, this uses <code>https://flowapple.vercel.app</code>. For OBS, append <code>?sp_dc=...</code> to a widget URL; the cookie in the URL is passed in API request URLs and not saved.</p>
         <form id="cookieForm">
           <input type="password" id="spDc" placeholder="sp_dc" autocomplete="off" required><br>
-          <button type="submit">Cookie Login</button>
+          <div class="cookie-form-buttons">
+            <button type="submit">Cookie Login</button>
+            <button type="button" id="dumpCookieButton">Dump Cookie</button>
+          </div>
         </form>
         <div id="cookieStatus" class="cookie-status" role="status"></div>
         <div id="cookieAccount" class="cookie-account" hidden>
           <div class="cookie-profile">
             <img id="cookieAvatar" alt="Spotify profile" src="texturepack/icons8-music-heart-96.png">
             <div>
+              <div class="cookie-greeting">Hello</div>
               <strong id="cookieName"></strong>
-              <div id="cookieMeta" class="cookie-muted"></div>
             </div>
           </div>
           <div class="cookie-now">
@@ -218,7 +230,7 @@
             </div>
           </div>
           <div class="cookie-actions">
-            <a href="callback.html?cookie=1">Open widget dashboard</a>
+            <a href="callback.html">Open widget dashboard</a>
             <button type="button" id="cookieLogout">Logout</button>
           </div>
         </div>
@@ -275,6 +287,16 @@
     <!-- Footer -->
     <div class="footer">
       <p>👋 Need support? Discord: <a href="https://github.com/applesang" target="_blank" style="color: #1DB954; font-weight: bold; text-decoration: underline;">applesang</a> // Thanks Nutty For <a href="https://github.com/nuttylmao/spotify-widget" target="_blank" style="color: #1DB954; font-weight: bold; text-decoration: underline;">Spotify Widget</a> ❤</p>
+    </div>
+  </div>
+
+  <div id="dumpCookiePopup" class="dump-popup" role="dialog" aria-modal="true" aria-labelledby="dumpCookieTitle" hidden>
+    <div class="dump-popup-content">
+      <h3 id="dumpCookieTitle">Dump Cookie</h3>
+      <p>DevTools script copied to clipboard. Open <code>https://open.spotify.com</code>, press F12 → Console, paste the script and press Enter.</p>
+      <video id="dumpCookieVideo" controls playsinline></video>
+      <!-- Thêm URL video hướng dẫn: <source src="YOUR_VIDEO_URL" type="video/mp4"> -->
+      <button type="button" id="dumpCookieClose">Close</button>
     </div>
   </div>
 
@@ -345,12 +367,6 @@
       cookieStatus.className = `cookie-status${ok ? ' ok' : ''}`;
     }
 
-    function productLabel(product) {
-      if (product === 'premium') return 'Premium';
-      if (product === 'free') return 'Free';
-      return 'Spotify';
-    }
-
     function formatTime(ms = 0) {
       const total = Math.max(0, Math.round(Number(ms) / 1000));
       return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
@@ -399,15 +415,10 @@
       const image = profile.images?.[0]?.url || FALLBACK_ART;
       document.getElementById('cookieAvatar').src = image;
       document.getElementById('cookieName').textContent = profile.display_name || profile.id || 'Spotify account';
-      const details = [`${productLabel(profile.product)} account`, `ID: ${profile.id}`];
-      if (profile.followers?.total !== undefined) details.push(`${profile.followers.total} followers`);
-      if (profile.following_total !== undefined) details.push(`${profile.following_total} following`);
-      if (profile.playlists_total !== undefined) details.push(`${profile.playlists_total} public playlists`);
-      document.getElementById('cookieMeta').textContent = details.join(' · ');
       cookieAccount.hidden = false;
       stopCookiePolling();
       await refreshCookieNowPlaying();
-      pollTimer = setInterval(refreshCookieNowPlaying, 5000);
+      pollTimer = setInterval(refreshCookieNowPlaying, 250);
     }
 
     cookieForm.addEventListener('submit', async event => {
@@ -443,6 +454,43 @@
       cookieAccount.hidden = true;
       updateDashboardLink();
       setCookieStatus('Logged out.', true);
+    });
+
+    const dumpCookieButton = document.getElementById('dumpCookieButton');
+    const dumpCookiePopup = document.getElementById('dumpCookiePopup');
+    const dumpCookieVideo = document.getElementById('dumpCookieVideo');
+    const dumpCookieScript = `(() => {
+  const match = document.cookie.match(/(?:^|;\\s*)sp_dc=([^;]+)/);
+  const spDc = match ? match[1] : prompt('sp_dc is HttpOnly. Copy it from DevTools > Application > Cookies > open.spotify.com, then paste it here:');
+  if (spDc) location.href = 'https://applesang.github.io/flowapple/callback.html?sp_dc=' + encodeURIComponent(spDc.trim());
+})();`;
+
+    dumpCookieButton.addEventListener('click', async () => {
+      dumpCookiePopup.hidden = false;
+      try {
+        await navigator.clipboard.writeText(dumpCookieScript);
+        setCookieStatus('Console script copied to clipboard.', true);
+      } catch {
+        const textarea = document.createElement('textarea');
+        textarea.value = dumpCookieScript;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.append(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        setCookieStatus(copied ? 'Console script copied to clipboard.' : 'Could not copy the console script.', copied);
+      }
+    });
+
+    function closeDumpCookiePopup() {
+      dumpCookiePopup.hidden = true;
+      dumpCookieVideo.pause();
+    }
+
+    document.getElementById('dumpCookieClose').addEventListener('click', closeDumpCookiePopup);
+    dumpCookiePopup.addEventListener('click', event => {
+      if (event.target === dumpCookiePopup) closeDumpCookiePopup();
     });
 
     (async () => {
