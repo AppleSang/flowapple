@@ -82,23 +82,24 @@
         const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
           headers: { 'Authorization': `Bearer ${token}` }
         });
-        if (!res.ok) return null;
+        if (res.status === 204) return null;
+        if (!res.ok) throw new Error(`Spotify playback request failed: ${res.status}`);
         const data = await res.json();
         return {
           id: data?.item?.id || null,
           name: data?.item?.name || null,
-          progress_ms: data?.progress_ms || 0
+          progress_ms: data?.progress_ms || 0,
+          is_playing: Boolean(data?.is_playing)
         };
       } catch (err) {
         console.error(err);
-        return null;
+        throw err;
       }
     }
 
     let lyricData = null;
     let currentTrackId = null;
     let tokenGlobal = null;
-    let updateLyricInterval = null;
     let lyricClient = null;
 
     // Hàm hiển thị lyric theo thời gian progress_ms từ spotify
@@ -162,61 +163,52 @@
               id: data?.item?.id || null,
               name: data?.item?.name || null,
               progress_ms: data?.progress_ms || 0,
-              image: data?.item?.album?.images?.[0]?.url || data?.item?.images?.[0]?.url || ''
+              image: data?.item?.album?.images?.[0]?.url || data?.item?.images?.[0]?.url || '',
+              is_playing: Boolean(data?.is_playing)
             };
           } catch (err) {
             console.error(err);
-            return null;
+            throw err;
           }
         };
       }
 
+      const POLL_PLAYING_MS = 500;
+      const POLL_IDLE_MS = 3000;
+      const POLL_ERROR_MS = 10000;
+
       async function checkCurrentTrackLoop() {
-        const trackInfo = await getTrackInfo();
-        if (trackInfo && trackInfo.id) {
-          if (trackInfo.id !== currentTrackId) {
-            currentTrackId = trackInfo.id;
-            lyricData = await fetchLyrics(currentTrackId, trackInfo.image);
+        let delay = POLL_ERROR_MS;
+        try {
+          const trackInfo = await getTrackInfo();
+          if (trackInfo && trackInfo.id) {
+            if (trackInfo.id !== currentTrackId) {
+              currentTrackId = trackInfo.id;
+              lyricData = await fetchLyrics(currentTrackId, trackInfo.image);
 
-            // Cập nhật title web
-            document.title = lyricData?.title || trackInfo.name || "FlowApple // Lyric";
-
-            // Bỏ interval cũ nếu có
-            if (updateLyricInterval) clearInterval(updateLyricInterval);
-
-            // Cập nhật lyric theo progress_ms liên tục mỗi 250ms
-            updateLyricByProgress(trackInfo.progress_ms); // cập nhật ngay
-            updateLyricInterval = setInterval(async () => {
-              const currentTrack = await getTrackInfo();
-              if (currentTrack && currentTrack.id === currentTrackId) {
-                updateLyricByProgress(currentTrack.progress_ms);
-              } else {
-                // Track đổi hoặc ngưng phát => dừng interval
-                clearInterval(updateLyricInterval);
-                updateLyricInterval = null;
-              }
-            }, 250);
-          } else {
-            // Track không đổi, cập nhật title nếu chưa có
-            if (document.title === "FlowApple // Lyric") {
+              // Cập nhật title web
+              document.title = lyricData?.title || trackInfo.name || "FlowApple // Lyric";
+            } else if (document.title === "FlowApple // Lyric") {
               document.title = trackInfo.name || "FlowApple // Lyric";
             }
+
+            updateLyricByProgress(trackInfo.progress_ms);
+            delay = trackInfo.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
+          } else {
+            // Không có bài hát đang phát
+            document.getElementById('lyric').textContent = 'Không tìm thấy bài hát đang phát // Rate Limit Error';
+            document.title = "FlowApple // Lyric";
+            currentTrackId = null;
+            lyricData = null;
+            delay = POLL_IDLE_MS;
           }
-        } else {
-          // Không có bài hát đang phát
-          if (updateLyricInterval) {
-            clearInterval(updateLyricInterval);
-            updateLyricInterval = null;
-          }
-          document.getElementById('lyric').textContent = 'Không tìm thấy bài hát đang phát // Rate Limit Error';
-          document.title = "FlowApple // Lyric";
-          currentTrackId = null;
-          lyricData = null;
+        } catch (err) {
+          console.error(err);
         }
+        setTimeout(checkCurrentTrackLoop, delay);
       }
 
       await checkCurrentTrackLoop();
-      setInterval(checkCurrentTrackLoop, 250);
     }
 
     init();

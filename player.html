@@ -287,6 +287,9 @@
     let currentTrackId = null;
     let updateLyricInterval = null;
     let spotifyCookieClient = null;
+    const POLL_PLAYING_MS = 500;
+    const POLL_IDLE_MS = 3000;
+    const POLL_ERROR_MS = 10000;
 
     async function RefreshAccessToken() {
       const body = new URLSearchParams({
@@ -311,32 +314,38 @@
     }
 
     async function GetCurrentlyPlaying() {
+      let delay = POLL_ERROR_MS;
       try {
         const res = await fetch("https://api.spotify.com/v1/me/player/currently-playing", {
           headers: { Authorization: `Bearer ${access_token}` }
         });
 
-        if (res.ok) {
+        if (res.status === 204) {
+          delay = POLL_IDLE_MS;
+        } else if (res.ok) {
           const data = await res.json();
           UpdatePlayer(data);
+          delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
         } else if (res.status === 401) {
           await RefreshAccessToken();
+          delay = POLL_PLAYING_MS;
         }
-
-        setTimeout(GetCurrentlyPlaying, 250);
       } catch {
-        setTimeout(GetCurrentlyPlaying, 250);
+        delay = POLL_ERROR_MS;
       }
+      setTimeout(GetCurrentlyPlaying, delay);
     }
 
     async function GetCurrentlyPlayingWithCookies(spotifyClient) {
+      let delay = POLL_ERROR_MS;
       try {
         const data = await spotifyClient.getCurrentlyPlaying();
         if (data) UpdatePlayer(data);
-        setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), 250);
+        delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
       } catch {
-        setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), 250);
+        delay = POLL_ERROR_MS;
       }
+      setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), delay);
     }
 
     async function startCookieMode() {

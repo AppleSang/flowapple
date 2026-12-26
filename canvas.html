@@ -72,6 +72,10 @@
       return data.access_token;
     }
 
+    const POLL_PLAYING_MS = 500;
+    const POLL_IDLE_MS = 3000;
+    const POLL_ERROR_MS = 10000;
+
     async function getCurrentTrack(accessToken) {
       const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
         headers: { 'Authorization': `Bearer ${accessToken}` }
@@ -82,7 +86,7 @@
       const data = await res.json();
       if (!data?.item) return null;
 
-      return { id: data.item.id, name: data.item.name };
+      return { id: data.item.id, name: data.item.name, is_playing: Boolean(data.is_playing) };
     }
 
     async function updateMedia(trackId, trackName, accessToken, albumArtOverride = '', cookieClient = null) {
@@ -166,18 +170,20 @@
       ]);
       if (!(await requireSpotifyLogin())) return;
       const update = async () => {
+        let delay = POLL_ERROR_MS;
         try {
           const now = await spotifyClient.getCurrentlyPlaying();
           if (now?.item) {
             const albumArt = now.item.album?.images?.[0]?.url || now.item.images?.[0]?.url || '';
-            updateMedia(now.item.id, now.item.name, null, albumArt, spotifyClient);
+            await updateMedia(now.item.id, now.item.name, null, albumArt, spotifyClient);
           }
+          delay = now?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
         } catch (error) {
           console.warn(error.message);
         }
+        setTimeout(update, delay);
       };
       await update();
-      setInterval(update, 250);
     }
 
     async function init() {
@@ -200,12 +206,20 @@
         return;
       }
 
-      setInterval(async () => {
-  const track = await getCurrentTrack(token);
-  if (track) {
-    updateMedia(track.id, track.name, token);
-  }
-}, 250);
+      const poll = async () => {
+        let delay = POLL_ERROR_MS;
+        try {
+          const track = await getCurrentTrack(token);
+          if (track) {
+            await updateMedia(track.id, track.name, token);
+          }
+          delay = track?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
+        } catch (error) {
+          console.warn(error.message);
+        }
+        setTimeout(poll, delay);
+      };
+      poll();
 
     }
 
