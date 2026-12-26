@@ -285,11 +285,19 @@
     let currentSongUri = "";
     let lyricData = null;
     let currentTrackId = null;
-    let updateLyricInterval = null;
     let spotifyCookieClient = null;
     const POLL_PLAYING_MS = 500;
     const POLL_IDLE_MS = 3000;
     const POLL_ERROR_MS = 10000;
+    let timelineAnchorMs = 0;
+    let timelineAnchorAt = 0;
+    let timelineDurationMs = 0;
+    let timelinePlaying = false;
+    let timelineTrackId = null;
+    let timelinePolledMs = null;
+    let timelineFrameId = null;
+    let lyricTargetLine = '';
+    let lyricFadeTimer = null;
 
     async function RefreshAccessToken() {
       const body = new URLSearchParams({
@@ -324,7 +332,7 @@
           delay = POLL_IDLE_MS;
         } else if (res.ok) {
           const data = await res.json();
-          UpdatePlayer(data);
+          await UpdatePlayer(data);
           delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
         } else if (res.status === 401) {
           await RefreshAccessToken();
@@ -340,7 +348,7 @@
       let delay = POLL_ERROR_MS;
       try {
         const data = await spotifyClient.getCurrentlyPlaying();
-        if (data) UpdatePlayer(data);
+        if (data) await UpdatePlayer(data);
         delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
       } catch {
         delay = POLL_ERROR_MS;
@@ -405,6 +413,11 @@ function updateLyricByProgress(progress_ms) {
   const songInfoElem = document.getElementById('songInfo');
 
   if (!lyricData || !lyricData.lyrics || lyricData.lyrics.length === 0) {
+    if (lyricFadeTimer !== null) {
+      clearTimeout(lyricFadeTimer);
+      lyricFadeTimer = null;
+    }
+    lyricTargetLine = '';
     lyricElem.textContent = '';
     lyricElem.style.height = '0';
     lyricElem.style.opacity = '0';
@@ -428,9 +441,12 @@ function updateLyricByProgress(progress_ms) {
     }
   }
 
-  if (lyricElem.textContent !== currentLine) {
+  if (currentLine !== lyricTargetLine) {
+    lyricTargetLine = currentLine;
+    if (lyricFadeTimer !== null) clearTimeout(lyricFadeTimer);
     lyricElem.style.opacity = '0';
-    setTimeout(() => {
+    lyricFadeTimer = setTimeout(() => {
+      lyricFadeTimer = null;
       lyricElem.textContent = currentLine;
 
       if (currentLine.trim() !== '') {
@@ -452,13 +468,69 @@ function updateLyricByProgress(progress_ms) {
   }
 }
 
+function getTimelineProgressMs() {
+  const elapsed = timelinePlaying ? performance.now() - timelineAnchorAt : 0;
+  const progress = Math.max(0, timelineAnchorMs + elapsed);
+  return timelineDurationMs > 0 ? Math.min(timelineDurationMs, progress) : progress;
+}
 
+function renderTimeline() {
+  const progressMs = getTimelineProgressMs();
+  updateLyricByProgress(progressMs);
+  if (timelineDurationMs <= 0) return;
+  const progress = progressMs / 1000;
+  const duration = timelineDurationMs / 1000;
+  const progressBar = document.getElementById("progressBar");
+  const progressEl = document.getElementById("progressTime");
+  const remainingEl = document.getElementById("timeRemaining");
+  const progressText = formatTime(progress);
+  const remainingText = `-${formatTime(Math.max(0, duration - progress))}`;
+  progressBar.style.width = `${Math.min(100, (progress / duration) * 100)}%`;
+  if (progressEl.innerText !== progressText) progressEl.innerText = progressText;
+  if (remainingEl.innerText !== remainingText) remainingEl.innerText = remainingText;
+}
+
+function tickTimeline() {
+  timelineFrameId = null;
+  renderTimeline();
+  if (timelinePlaying) timelineFrameId = requestAnimationFrame(tickTimeline);
+}
+
+function stopTimeline() {
+  timelinePlaying = false;
+  if (timelineFrameId !== null) cancelAnimationFrame(timelineFrameId);
+  timelineFrameId = null;
+}
+
+function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
+  const nextProgressMs = Number(progressMs) || 0;
+  const nextPlaying = Boolean(isPlaying);
+  const shouldResync = timelineTrackId !== trackId
+    || timelinePlaying !== nextPlaying
+    || timelinePolledMs !== nextProgressMs;
+  if (shouldResync) {
+    timelineAnchorMs = nextProgressMs;
+    timelineAnchorAt = performance.now();
+    timelineTrackId = trackId;
+    timelinePolledMs = nextProgressMs;
+  }
+  timelineDurationMs = Number(durationMs) || 0;
+  timelinePlaying = nextPlaying;
+  if (timelinePlaying) {
+    if (timelineFrameId === null) timelineFrameId = requestAnimationFrame(tickTimeline);
+  } else if (timelineFrameId !== null) {
+    cancelAnimationFrame(timelineFrameId);
+    timelineFrameId = null;
+  }
+  renderTimeline();
+}
 
     async function UpdatePlayer(data) {
     if (!data || !data.item) {
     	console.warn("If you see this error, press F5.");
     	document.getElementById("mainContainer").style.opacity = 0;
    	currentState = false;
+    stopTimeline();
   	return;
   }
   const isPlaying = data.is_playing;
@@ -467,8 +539,6 @@ function updateLyricByProgress(progress_ms) {
   const albumArt = data.item.album.images[0]?.url || "";
   const artistNames = data.item.artists.map(artist => artist.name).join(", ");
   const name = data.item.name;
-  const duration = data.item.duration_ms / 1000;
-  const progress = data.progress_ms / 1000;
 
   // --- BỔ SUNG LOGIC ẨN/HIỆN ---
   if (data.progress_ms === lastProgressMs) {
@@ -487,6 +557,7 @@ function updateLyricByProgress(progress_ms) {
   if (hop > 0 && idleCounter >= hop) {
     document.getElementById("mainContainer").style.opacity = 0;
     currentState = false;
+    stopTimeline();
     return; // Không cập nhật UI tiếp khi ẩn
   }
   // --- END LOGIC ẨN/HIỆN ---
@@ -503,11 +574,10 @@ function updateLyricByProgress(progress_ms) {
 
     if (trackId !== currentTrackId) {
       currentTrackId = trackId;
+      lyricTargetLine = null;
       lyricData = await fetchLyrics(currentTrackId, albumArt);
     }
   }
-
-  updateLyricByProgress(data.progress_ms);
 
   document.getElementById("albumArt").src = albumArt;
   document.getElementById("albumArtBack").src = albumArt;
@@ -517,10 +587,7 @@ function updateLyricByProgress(progress_ms) {
   document.getElementById("songLabel").innerText = name;
   document.getElementById("artistLabel").innerText = artistNames;
 
-  const perc = (progress / duration) * 100;
-  document.getElementById("progressBar").style.width = `${perc}%`;
-  document.getElementById("progressTime").innerText = formatTime(progress);
-  document.getElementById("timeRemaining").innerText = `-${formatTime(duration - progress)}`;
+  syncTimeline(data.progress_ms, data.item.duration_ms, isPlaying, trackId);
 
   // Không cần thêm phần show ở đây vì đã xử lý trên khi progress thay đổi
 }

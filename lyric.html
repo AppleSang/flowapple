@@ -89,6 +89,7 @@
           id: data?.item?.id || null,
           name: data?.item?.name || null,
           progress_ms: data?.progress_ms || 0,
+          duration_ms: data?.item?.duration_ms || 0,
           is_playing: Boolean(data?.is_playing)
         };
       } catch (err) {
@@ -101,11 +102,25 @@
     let currentTrackId = null;
     let tokenGlobal = null;
     let lyricClient = null;
+    let lyricAnchorMs = 0;
+    let lyricAnchorAt = 0;
+    let lyricDurationMs = 0;
+    let lyricPlaying = false;
+    let lyricTimelineTrackId = null;
+    let lyricPolledMs = null;
+    let lyricFrameId = null;
+    let lyricTargetLine = '';
+    let lyricFadeTimer = null;
 
     // Hàm hiển thị lyric theo thời gian progress_ms từ spotify
     function updateLyricByProgress(progress_ms) {
       const lyricElem = document.getElementById('lyric');
       if (!lyricData || !lyricData.lyrics || lyricData.lyrics.length === 0) {
+        if (lyricFadeTimer !== null) {
+          clearTimeout(lyricFadeTimer);
+          lyricFadeTimer = null;
+        }
+        lyricTargetLine = '';
         lyricElem.textContent = '';
         return;
       }
@@ -126,13 +141,61 @@
       }
 
       // Chỉ cập nhật nếu khác text đang hiển thị (giảm nhấp nháy)
-      if (lyricElem.textContent !== currentLine) {
+      if (currentLine !== lyricTargetLine) {
+        lyricTargetLine = currentLine;
+        if (lyricFadeTimer !== null) clearTimeout(lyricFadeTimer);
         lyricElem.style.opacity = 0;
-        setTimeout(() => {
+        lyricFadeTimer = setTimeout(() => {
+          lyricFadeTimer = null;
           lyricElem.textContent = currentLine;
           lyricElem.style.opacity = 1;
         }, 200);
       }
+    }
+
+    function getLyricProgressMs() {
+      const elapsed = lyricPlaying ? performance.now() - lyricAnchorAt : 0;
+      const progress = Math.max(0, lyricAnchorMs + elapsed);
+      return lyricDurationMs > 0 ? Math.min(lyricDurationMs, progress) : progress;
+    }
+
+    function renderLyricTimeline() {
+      updateLyricByProgress(getLyricProgressMs());
+    }
+
+    function tickLyricTimeline() {
+      lyricFrameId = null;
+      renderLyricTimeline();
+      if (lyricPlaying) lyricFrameId = requestAnimationFrame(tickLyricTimeline);
+    }
+
+    function stopLyricTimeline() {
+      lyricPlaying = false;
+      if (lyricFrameId !== null) cancelAnimationFrame(lyricFrameId);
+      lyricFrameId = null;
+    }
+
+    function syncLyricTimeline(trackInfo) {
+      const nextProgressMs = Number(trackInfo.progress_ms) || 0;
+      const nextPlaying = Boolean(trackInfo.is_playing);
+      const shouldResync = lyricTimelineTrackId !== trackInfo.id
+        || lyricPlaying !== nextPlaying
+        || lyricPolledMs !== nextProgressMs;
+      if (shouldResync) {
+        lyricAnchorMs = nextProgressMs;
+        lyricAnchorAt = performance.now();
+        lyricTimelineTrackId = trackInfo.id;
+        lyricPolledMs = nextProgressMs;
+      }
+      lyricDurationMs = Number(trackInfo.duration_ms) || 0;
+      lyricPlaying = nextPlaying;
+      if (lyricPlaying) {
+        if (lyricFrameId === null) lyricFrameId = requestAnimationFrame(tickLyricTimeline);
+      } else if (lyricFrameId !== null) {
+        cancelAnimationFrame(lyricFrameId);
+        lyricFrameId = null;
+      }
+      renderLyricTimeline();
     }
 
     async function init() {
@@ -163,6 +226,7 @@
               id: data?.item?.id || null,
               name: data?.item?.name || null,
               progress_ms: data?.progress_ms || 0,
+              duration_ms: data?.item?.duration_ms || 0,
               image: data?.item?.album?.images?.[0]?.url || data?.item?.images?.[0]?.url || '',
               is_playing: Boolean(data?.is_playing)
             };
@@ -184,6 +248,8 @@
           if (trackInfo && trackInfo.id) {
             if (trackInfo.id !== currentTrackId) {
               currentTrackId = trackInfo.id;
+              lyricTargetLine = null;
+              stopLyricTimeline();
               lyricData = await fetchLyrics(currentTrackId, trackInfo.image);
 
               // Cập nhật title web
@@ -192,10 +258,17 @@
               document.title = trackInfo.name || "FlowApple // Lyric";
             }
 
-            updateLyricByProgress(trackInfo.progress_ms);
+            syncLyricTimeline(trackInfo);
             delay = trackInfo.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
           } else {
             // Không có bài hát đang phát
+            stopLyricTimeline();
+            if (lyricFadeTimer !== null) {
+              clearTimeout(lyricFadeTimer);
+              lyricFadeTimer = null;
+            }
+            lyricTargetLine = null;
+            lyricDurationMs = 0;
             document.getElementById('lyric').textContent = 'Không tìm thấy bài hát đang phát // Rate Limit Error';
             document.title = "FlowApple // Lyric";
             currentTrackId = null;
