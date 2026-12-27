@@ -24,16 +24,16 @@
       position: absolute;
       background: var(--accent-color);
       height: var(--album-art-size);
-      margin: 20px;
       filter: drop-shadow(15px 15px 7px rgba(0, 0, 0, 1));
-      width: 100%;
-      max-width: 500px;
+      width: 500px;
       padding: 12px;
       border-radius: calc(var(--corner-radius) + 14px);
-      bottom: calc(50% - 20px);
+      top: 50%;
       left: 50%;
+      transform: translate(-50%, -50%);
+      transform-origin: center center;
       opacity: 0;
-      transition: all 0.5s ease;
+      transition: opacity 0.5s ease;
     }
     @keyframes zoomEffect {
   0% {
@@ -242,7 +242,6 @@
       padding: 12px 12px 24px;
       display: grid;
       grid-template-columns: var(--album-art-size) minmax(0, 1fr);
-      margin: 20px 0;
       column-gap: 12px;
       align-items: stretch;
       background: rgba(19, 21, 29, 0.8);
@@ -1015,15 +1014,21 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
 
 
     const outer = document.getElementById("mainContainer");
-    const maxWidth = outer.clientWidth + 50;
+    const FIT_PADDING = 20;
     function resize() {
-      const scale = isAmuseMode
-        ? Math.min(1, window.innerWidth / maxWidth)
-        : window.innerWidth / maxWidth;
-      outer.style.transform = `translate(-50%, 50%) scale(${scale})`;
+      if (window.innerWidth <= 0 || window.innerHeight <= 0) return;
+      const designWidth = outer.offsetWidth;
+      const designHeight = outer.offsetHeight;
+      if (!designWidth || !designHeight) return;
+      const scale = Math.max(0.01, Math.min(
+        (window.innerWidth - FIT_PADDING * 2) / designWidth,
+        (window.innerHeight - FIT_PADDING * 2) / designHeight
+      ));
+      outer.style.transform = `translate(-50%, -50%) scale(${scale})`;
     }
 
     window.addEventListener("resize", resize);
+    window.visualViewport?.addEventListener("resize", resize);
     resize();
 
     if (isPreviewMode) {
