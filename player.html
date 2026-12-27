@@ -236,11 +236,6 @@
   justify-content: center;
 }
 
-    .no-shadow #mainContainer {
-      filter: none;
-      box-shadow: none;
-    }
-
     .amuse-mode #mainContainer {
       box-sizing: border-box;
       height: auto;
@@ -438,11 +433,18 @@
       .amuse-mode .amuse-wave span { animation: none; transform: scaleY(0.65); }
     }
 
-    .no-main-bg #mainContainer {
-      background: transparent;
+    .no-shadow #mainContainer {
+      filter: none;
+      box-shadow: none;
     }
 
-    .amuse-mode.no-main-bg #backgroundArt {
+    .no-main-bg #mainContainer {
+      background: transparent;
+      filter: none;
+      box-shadow: none;
+    }
+
+    .no-main-bg #backgroundArt {
       display: none;
     }
   </style>
