@@ -7,6 +7,7 @@
   <style>
     :root {
       --accent-color: white;
+      --accent-bright: white;
     }
 
     * {
@@ -238,6 +239,141 @@
   justify-content: center;
 }
 
+    .amuse-mode #mainContainer {
+      --corner-radius: 12px;
+      box-sizing: border-box;
+      height: auto;
+      padding: 12px 12px 24px;
+      display: grid;
+      grid-template-columns: var(--album-art-size) minmax(0, 1fr);
+      margin: 20px 0;
+      column-gap: 12px;
+      align-items: stretch;
+      background: rgba(19, 21, 29, 0.8);
+      border-radius: 20px;
+      filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
+      box-shadow: 0 16px 38px color-mix(in srgb, var(--accent-color) 36%, transparent);
+    }
+
+    .amuse-mode #backgroundArt {
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.22;
+      border-radius: 20px;
+      z-index: -1;
+    }
+
+    .amuse-mode #albumArtBox {
+      width: var(--album-art-size);
+      height: var(--album-art-size);
+      margin: 0;
+      border-radius: 12px;
+    }
+
+    .amuse-mode #songInfoBox {
+      position: static;
+      z-index: auto;
+      width: auto;
+      min-width: 0;
+      overflow: visible;
+      color: white;
+      text-shadow: none;
+    }
+
+    .amuse-mode #songInfo {
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      opacity: 1;
+    }
+
+    .amuse-mode #IAmRunningOutOfNamesForTheseBoxes {
+      position: static;
+      width: 100%;
+      height: 100%;
+      transform: none;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .amuse-mode #marqueeContainer {
+      box-sizing: border-box;
+      width: 100%;
+      height: 38px;
+      padding: 10px 14px 0;
+      line-height: 26px;
+      border-radius: 12px 12px 0 0;
+      background: rgba(25, 24, 23, 0.74);
+    }
+
+    .amuse-mode #songLabel {
+      color: white;
+      font-size: 20px;
+      line-height: 26px;
+      font-weight: 700;
+      text-align: left;
+      text-shadow: none;
+    }
+
+    .amuse-mode #artistLabel {
+      box-sizing: border-box;
+      height: 30px;
+      margin: 0;
+      padding: 2px 14px 8px;
+      line-height: 20px;
+      font-size: 15px;
+      border-radius: 0 0 12px 12px;
+      background: rgba(25, 24, 23, 0.74);
+      color: #d4cec8;
+      text-align: left;
+      text-shadow: none;
+    }
+
+    .amuse-mode #times {
+      display: none;
+    }
+
+    .amuse-mode #progressBg {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 10px;
+      width: auto;
+      height: 6px;
+      margin: 0;
+      transform: none;
+      border-radius: 999px;
+      background: rgba(10, 10, 12, 0.72);
+      overflow: hidden;
+    }
+
+    .amuse-mode #progressBar {
+      height: 100%;
+      margin: 0;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--accent-bright), color-mix(in srgb, var(--accent-bright) 75%, white));
+      transition: none;
+    }
+
+    .amuse-mode #lyric {
+      box-sizing: border-box;
+      width: 100%;
+      height: 44px;
+      margin: 8px 0 0;
+      padding: 0 14px;
+      border-radius: 12px;
+      background: rgba(25, 24, 23, 0.74);
+      color: white;
+      font-size: 15px;
+      line-height: 1.25;
+      text-shadow: none;
+      text-align: center;
+      overflow: hidden;
+    }
+
 
   </style>
 </head>
@@ -274,6 +410,8 @@
 
   <script>
     const urlParams = new URLSearchParams(window.location.search);
+    const isAmuseMode = urlParams.has("amuse");
+    if (isAmuseMode) document.documentElement.classList.add("amuse-mode");
     let hop = parseInt(urlParams.get("hop")) || 5;
     const cid = urlParams.get("cid") || "";
     const cs = urlParams.get("cs") || "";
@@ -417,6 +555,16 @@ function updateLyricByProgress(progress_ms) {
       clearTimeout(lyricFadeTimer);
       lyricFadeTimer = null;
     }
+    if (isAmuseMode) {
+      lyricTargetLine = '♪';
+      lyricElem.textContent = '♪';
+      lyricElem.style.height = '44px';
+      lyricElem.style.opacity = '0.55';
+      lyricElem.style.visibility = 'visible';
+      songInfoElem.classList.add('song-info-with-lyric');
+      songInfoElem.classList.remove('song-info-no-lyric');
+      return;
+    }
     lyricTargetLine = '';
     lyricElem.textContent = '';
     lyricElem.style.height = '0';
@@ -447,11 +595,12 @@ function updateLyricByProgress(progress_ms) {
     lyricElem.style.opacity = '0';
     lyricFadeTimer = setTimeout(() => {
       lyricFadeTimer = null;
-      lyricElem.textContent = currentLine;
+      const hasLine = currentLine.trim() !== '';
+      lyricElem.textContent = isAmuseMode && !hasLine ? '♪' : currentLine;
 
-      if (currentLine.trim() !== '') {
+      if (hasLine || isAmuseMode) {
         lyricElem.style.height = '44px';
-        lyricElem.style.opacity = '1';
+        lyricElem.style.opacity = hasLine ? '1' : '0.55';
         lyricElem.style.visibility = 'visible';
 
         songInfoElem.classList.add('song-info-with-lyric');
@@ -669,6 +818,8 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
     const brightColor = brightenColor(color, 30); // tăng độ sáng thêm 30%
 
     document.documentElement.style.setProperty('--accent-color', color);
+    document.documentElement.style.setProperty('--accent-bright', brightColor);
+    if (isAmuseMode) return;
 
     // Apply bright color to specific elements
     document.getElementById("songLabel").style.color = brightColor;
