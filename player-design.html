@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlowApple // Player Design</title>
+  <link type="image/png" sizes="96x96" rel="icon" href="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/icons8-music-heart-96.png">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: Arial, sans-serif;
+      color: white;
+    }
+
+    body {
+      overflow-y: auto;
+      background-color: black;
+    }
+
+    #bgVideo {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: -1;
+    }
+
+    .page {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 16px;
+    }
+
+    .card {
+      width: min(920px, 100%);
+      padding: 26px;
+      border-radius: 18px;
+      background: rgba(0, 0, 0, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(8px);
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .header h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      color: #1ed760;
+    }
+
+    .sub {
+      margin: 0;
+      color: #ccc;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      text-align: left;
+    }
+
+    .control {
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .control-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    .control-head output {
+      color: #1ed760;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: #1db954;
+      cursor: pointer;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      margin: 0;
+      accent-color: #1db954;
+      cursor: pointer;
+    }
+
+    input[type="color"] {
+      width: 44px;
+      height: 32px;
+      padding: 2px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 8px;
+      background: #111;
+      cursor: pointer;
+    }
+
+    input[type="color"]:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .small {
+      margin: 6px 0 0;
+      color: #aaa;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .preview-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .preview-box {
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.13), rgba(0, 0, 0, 0.45));
+    }
+
+    #preview {
+      display: block;
+      width: 100%;
+      height: 250px;
+      border: 0;
+      background: transparent;
+    }
+
+    .url-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+
+    #outputUrl {
+      flex: 1 1 240px;
+      min-width: 0;
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: #111;
+      color: #eee;
+      font-family: Consolas, monospace;
+      font-size: 13px;
+    }
+
+    button, .btn-link {
+      border: 0;
+      border-radius: 9px;
+      padding: 11px 16px;
+      background: #1db954;
+      color: white;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    button:hover, .btn-link:hover {
+      background: #1ed760;
+    }
+
+    #status {
+      min-height: 18px;
+      margin: 10px 0 0;
+      color: #9ff0bd;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    #status.error {
+      color: #ffb3b3;
+    }
+
+    .note {
+      margin: 10px 0 0;
+      color: #bbb;
+      font-size: 12px;
+      line-height: 1.5;
+      text-align: center;
+    }
+
+    @media (min-width: 820px) {
+      .grid {
+        grid-template-columns: 310px minmax(0, 1fr);
+        align-items: start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <video id="bgVideo" autoplay muted loop playsinline>
+    <source src="https://github.com/AppleSang/flowapple/raw/refs/heads/main/texturepack/Honey.mp4" type="video/mp4">
+  </video>
+
+  <div class="page">
+    <div class="card">
+      <div class="header">
+        <h1>FlowApple // Player Design</h1>
+        <p class="sub">Customize your player widget. Every setting is stored in the player URL only.</p>
+      </div>
+
+      <div class="grid">
+        <div class="controls">
+          <div class="control">
+            <label class="check">
+              <input type="checkbox" id="amuse">
+              <span>Amuse layout</span>
+            </label>
+            <p class="small">Compact card layout: lyric replaces the timer bar and progress follows the accent color.</p>
+          </div>
+
+          <div class="control">
+            <div class="control-head">
+              <span>Accent color</span>
+              <label class="check">
+                <input type="checkbox" id="customAccent">
+                <span>Custom</span>
+              </label>
+            </div>
+            <div class="row">
+              <span class="small">Automatic uses the album art's bright color.</span>
+              <input type="color" id="accentColor" value="#1db954" disabled>
+            </div>
+          </div>
+
+          <div class="control">
+            <div class="control-head">
+              <label for="artSize">Album art size</label>
+              <output id="artValue" for="artSize">120 px</output>
+            </div>
+            <input type="range" id="artSize" min="72" max="220" step="4" value="120">
+          </div>
+
+          <div class="control">
+            <div class="control-head">
+              <label for="cornerRadius">Corner radius</label>
+              <output id="radiusValue" for="cornerRadius">10 px</output>
+            </div>
+            <input type="range" id="cornerRadius" min="0" max="24" step="1" value="10">
+          </div>
+
+          <div class="control">
+            <label class="check">
+              <input type="checkbox" id="shadow" checked>
+              <span>Drop shadow</span>
+            </label>
+          </div>
+
+          <div class="control">
+            <div class="control-head">
+              <label for="hop">Idle hide threshold</label>
+              <output id="hopValue" for="hop">5</output>
+            </div>
+            <input type="range" id="hop" min="0" max="30" step="1" value="5">
+            <p class="small">0 = never hide the player when playback is idle.</p>
+          </div>
+        </div>
+
+        <div class="preview-panel">
+          <div class="preview-box">
+            <iframe id="preview" title="FlowApple player preview"></iframe>
+          </div>
+          <p class="small">Live preview uses sample data. Spotify login parameters already in this page URL are kept in the player URL below.</p>
+        </div>
+      </div>
+
+      <div class="url-row">
+        <input id="outputUrl" type="text" readonly aria-label="Player URL">
+        <button type="button" id="copyUrl">Copy URL</button>
+        <a class="btn-link" id="openPlayer" target="_blank" rel="noopener">Open Player</a>
+      </div>
+      <div id="status" role="status"></div>
+      <p class="note">No localStorage is used. If this URL contains Spotify login parameters, keep it private.</p>
+    </div>
+  </div>
+
+  <script>
+    const DESIGN_KEYS = ['amuse', 'accent', 'art', 'radius', 'shadow', 'hop', 'preview'];
+    const elements = {
+      amuse: document.getElementById('amuse'),
+      customAccent: document.getElementById('customAccent'),
+      accentColor: document.getElementById('accentColor'),
+      artSize: document.getElementById('artSize'),
+      artValue: document.getElementById('artValue'),
+      cornerRadius: document.getElementById('cornerRadius'),
+      radiusValue: document.getElementById('radiusValue'),
+      shadow: document.getElementById('shadow'),
+      hop: document.getElementById('hop'),
+      hopValue: document.getElementById('hopValue'),
+      preview: document.getElementById('preview'),
+      outputUrl: document.getElementById('outputUrl'),
+      openPlayer: document.getElementById('openPlayer'),
+      copyUrl: document.getElementById('copyUrl'),
+      status: document.getElementById('status')
+    };
+    let previewTimer = null;
+
+    function readStateFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      elements.amuse.checked = params.has('amuse') && params.get('amuse') !== '0';
+
+      const accent = (params.get('accent') || '').replace(/^#/, '').toLowerCase();
+      const validAccent = /^[0-9a-f]{6}$/.test(accent);
+      elements.customAccent.checked = validAccent;
+      if (validAccent) elements.accentColor.value = `#${accent}`;
+
+      const art = Number.parseInt(params.get('art'), 10);
+      elements.artSize.value = String(Number.isFinite(art) ? Math.min(220, Math.max(72, art)) : 120);
+
+      const radius = Number.parseInt(params.get('radius'), 10);
+      elements.cornerRadius.value = String(Number.isFinite(radius) ? Math.min(24, Math.max(0, radius)) : 10);
+
+      elements.shadow.checked = params.get('shadow') !== '0';
+
+      const hop = Number.parseInt(params.get('hop'), 10);
+      elements.hop.value = String(Number.isFinite(hop) && hop >= 0 ? Math.min(30, hop) : 5);
+    }
+
+    function buildUrl(includePreview = false) {
+      const url = new URL('player.html', window.location.href);
+      const params = new URLSearchParams(window.location.search);
+      for (const key of DESIGN_KEYS) params.delete(key);
+
+      const art = Number(elements.artSize.value);
+      const radius = Number(elements.cornerRadius.value);
+      const hop = Number(elements.hop.value);
+
+      if (elements.amuse.checked) params.set('amuse', '1');
+      if (elements.customAccent.checked) {
+        params.set('accent', elements.accentColor.value.replace('#', '').toLowerCase());
+      }
+      if (art !== 120) params.set('art', String(art));
+      if (radius !== 10) params.set('radius', String(radius));
+      if (!elements.shadow.checked) params.set('shadow', '0');
+      if (hop !== 5) params.set('hop', String(hop));
+      if (includePreview) params.set('preview', '1');
+
+      url.search = params.toString();
+      url.hash = '';
+      return url.href;
+    }
+
+    function setStatus(message = '', isError = false) {
+      elements.status.textContent = message;
+      elements.status.classList.toggle('error', Boolean(isError) && Boolean(message));
+    }
+
+    function render(immediate = false) {
+      elements.artValue.textContent = `${elements.artSize.value} px`;
+      elements.radiusValue.textContent = `${elements.cornerRadius.value} px`;
+      elements.hopValue.textContent = elements.hop.value;
+      elements.accentColor.disabled = !elements.customAccent.checked;
+
+      const playerUrl = buildUrl(false);
+      elements.outputUrl.value = playerUrl;
+      elements.openPlayer.href = playerUrl;
+      setStatus();
+
+      clearTimeout(previewTimer);
+      if (immediate) {
+        elements.preview.src = buildUrl(true);
+      } else {
+        previewTimer = setTimeout(() => {
+          elements.preview.src = buildUrl(true);
+        }, 120);
+      }
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        let copied = false;
+        try {
+          copied = document.execCommand('copy');
+        } catch {}
+        area.remove();
+        return copied;
+      }
+    }
+
+    for (const element of [
+      elements.amuse,
+      elements.customAccent,
+      elements.accentColor,
+      elements.artSize,
+      elements.cornerRadius,
+      elements.shadow,
+      elements.hop
+    ]) {
+      element.addEventListener('input', () => render());
+      element.addEventListener('change', () => render());
+    }
+
+    elements.copyUrl.addEventListener('click', async () => {
+      const copied = await copyText(elements.outputUrl.value);
+      setStatus(
+        copied ? 'Player URL copied to clipboard.' : 'Could not copy. Select the URL and copy it manually.',
+        !copied
+      );
+    });
+
+    readStateFromUrl();
+    render(true);
+  </script>
+</body>
+</html>
