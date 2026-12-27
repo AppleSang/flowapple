@@ -72,9 +72,9 @@
       return data.access_token;
     }
 
-    const POLL_PLAYING_MS = 500;
-    const POLL_IDLE_MS = 3000;
-    const POLL_ERROR_MS = 10000;
+    const POLL_PLAYING_MS = 444;
+    const POLL_IDLE_MS = 444;
+    const POLL_ERROR_MS = 444;
 
     async function getCurrentTrack(accessToken) {
       const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
