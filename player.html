@@ -287,12 +287,26 @@
     }
 
     .amuse-mode #IAmRunningOutOfNamesForTheseBoxes {
-      position: static;
+      position: relative;
+      isolation: isolate;
       width: 100%;
       height: 100%;
       transform: none;
       display: flex;
       flex-direction: column;
+    }
+
+    .amuse-mode #IAmRunningOutOfNamesForTheseBoxes::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 68px;
+      border-radius: calc(var(--corner-radius) + 2px);
+      background: rgba(25, 24, 23, 0.74);
+      z-index: -1;
+      pointer-events: none;
     }
 
     .amuse-mode #marqueeContainer {
@@ -301,8 +315,7 @@
       height: 38px;
       padding: 10px 14px 0;
       line-height: 26px;
-      border-radius: calc(var(--corner-radius) + 2px) calc(var(--corner-radius) + 2px) 0 0;
-      background: rgba(25, 24, 23, 0.74);
+      background: transparent;
     }
 
     .amuse-mode #songLabel {
@@ -321,8 +334,7 @@
       padding: 2px 14px 8px;
       line-height: 20px;
       font-size: 15px;
-      border-radius: 0 0 calc(var(--corner-radius) + 2px) calc(var(--corner-radius) + 2px);
-      background: rgba(25, 24, 23, 0.74);
+      background: transparent;
       color: #d4cec8;
       text-align: left;
       text-shadow: none;
@@ -368,6 +380,7 @@
       text-shadow: none;
       text-align: center;
       overflow: hidden;
+      transition: none;
     }
 
     .amuse-mode #lyric[hidden] {
@@ -715,7 +728,7 @@ function updateLyricByProgress(progress_ms) {
     const hasLine = currentLine.trim() !== '';
     if (isAmuseMode) setAmuseTimesVisible(!hasLine);
     if (lyricFadeTimer !== null) clearTimeout(lyricFadeTimer);
-    lyricElem.style.opacity = '0';
+    if (!isAmuseMode) lyricElem.style.opacity = '0';
     lyricFadeTimer = setTimeout(() => {
       lyricFadeTimer = null;
       const fadeHasLine = currentLine.trim() !== '';
@@ -723,7 +736,7 @@ function updateLyricByProgress(progress_ms) {
 
       if (fadeHasLine || isAmuseMode) {
         lyricElem.style.height = '44px';
-        lyricElem.style.opacity = fadeHasLine ? '1' : '0.55';
+        lyricElem.style.opacity = isAmuseMode ? '1' : (fadeHasLine ? '1' : '0.55');
         lyricElem.style.visibility = 'visible';
 
         songInfoElem.classList.add('song-info-with-lyric');
