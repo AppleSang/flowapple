@@ -375,7 +375,37 @@
       overflow: hidden;
     }
 
+    .amuse-mode #lyric[hidden] {
+      display: none;
+    }
 
+    .amuse-mode #amuseTimes {
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      height: 44px;
+      margin: 8px 0 0;
+      padding: 0 14px;
+      border-radius: calc(var(--corner-radius) + 2px);
+      background: rgba(25, 24, 23, 0.74);
+      color: white;
+      font-size: 15px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      text-shadow: none;
+      overflow: hidden;
+    }
+
+    .amuse-mode #amuseTimes[hidden] {
+      display: none;
+    }
+
+    .no-main-bg #mainContainer {
+      background: transparent;
+    }
   </style>
 </head>
 <body>
@@ -400,6 +430,10 @@
             <div id="progressBar"></div>
           </div>
           <div id="lyric">🎵</div>
+          <div id="amuseTimes" hidden>
+            <span id="amuseTimeElapsed">0:00</span>
+            <span id="amuseTimeEnd">0:00</span>
+          </div>
         </div>
       </div>
       <div id="backgroundArt">
@@ -415,6 +449,7 @@
     const isAmuseMode = urlParams.has("amuse") && urlParams.get("amuse") !== "0";
     if (isAmuseMode) document.documentElement.classList.add("amuse-mode");
     if (urlParams.get("shadow") === "0") document.documentElement.classList.add("no-shadow");
+    if (urlParams.get("bg") === "0") document.documentElement.classList.add("no-main-bg");
     const readIntParam = (name, fallback, min, max) => {
       const value = Number.parseInt(urlParams.get(name), 10);
       return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -598,10 +633,7 @@ function updateLyricByProgress(progress_ms) {
     }
     if (isAmuseMode) {
       lyricTargetLine = '♪';
-      lyricElem.textContent = '♪';
-      lyricElem.style.height = '44px';
-      lyricElem.style.opacity = '0.55';
-      lyricElem.style.visibility = 'visible';
+      setAmuseTimesVisible(true);
       songInfoElem.classList.add('song-info-with-lyric');
       songInfoElem.classList.remove('song-info-no-lyric');
       return;
@@ -632,16 +664,18 @@ function updateLyricByProgress(progress_ms) {
 
   if (currentLine !== lyricTargetLine) {
     lyricTargetLine = currentLine;
+    const hasLine = currentLine.trim() !== '';
+    if (isAmuseMode) setAmuseTimesVisible(!hasLine);
     if (lyricFadeTimer !== null) clearTimeout(lyricFadeTimer);
     lyricElem.style.opacity = '0';
     lyricFadeTimer = setTimeout(() => {
       lyricFadeTimer = null;
-      const hasLine = currentLine.trim() !== '';
-      lyricElem.textContent = isAmuseMode && !hasLine ? '♪' : currentLine;
+      const fadeHasLine = currentLine.trim() !== '';
+      lyricElem.textContent = currentLine;
 
-      if (hasLine || isAmuseMode) {
+      if (fadeHasLine || isAmuseMode) {
         lyricElem.style.height = '44px';
-        lyricElem.style.opacity = hasLine ? '1' : '0.55';
+        lyricElem.style.opacity = fadeHasLine ? '1' : '0.55';
         lyricElem.style.visibility = 'visible';
 
         songInfoElem.classList.add('song-info-with-lyric');
@@ -658,6 +692,13 @@ function updateLyricByProgress(progress_ms) {
   }
 }
 
+function setAmuseTimesVisible(showTimes) {
+  const timesElem = document.getElementById('amuseTimes');
+  const lyricElem = document.getElementById('lyric');
+  if (timesElem) timesElem.hidden = !showTimes;
+  if (lyricElem) lyricElem.hidden = showTimes;
+}
+
 function getTimelineProgressMs() {
   const elapsed = timelinePlaying ? performance.now() - timelineAnchorAt : 0;
   const progress = Math.max(0, timelineAnchorMs + elapsed);
@@ -667,13 +708,19 @@ function getTimelineProgressMs() {
 function renderTimeline() {
   const progressMs = getTimelineProgressMs();
   updateLyricByProgress(progressMs);
-  if (timelineDurationMs <= 0) return;
   const progress = progressMs / 1000;
-  const duration = timelineDurationMs / 1000;
+  const duration = timelineDurationMs > 0 ? timelineDurationMs / 1000 : 0;
+  const elapsedText = formatTime(progress);
+  const endText = formatTime(duration);
+  const amuseElapsedEl = document.getElementById("amuseTimeElapsed");
+  const amuseEndEl = document.getElementById("amuseTimeEnd");
+  if (amuseElapsedEl && amuseElapsedEl.textContent !== elapsedText) amuseElapsedEl.textContent = elapsedText;
+  if (amuseEndEl && amuseEndEl.textContent !== endText) amuseEndEl.textContent = endText;
+  if (timelineDurationMs <= 0) return;
   const progressBar = document.getElementById("progressBar");
   const progressEl = document.getElementById("progressTime");
   const remainingEl = document.getElementById("timeRemaining");
-  const progressText = formatTime(progress);
+  const progressText = elapsedText;
   const remainingText = `-${formatTime(Math.max(0, duration - progress))}`;
   progressBar.style.width = `${Math.min(100, (progress / duration) * 100)}%`;
   if (progressEl.innerText !== progressText) progressEl.innerText = progressText;

@@ -302,6 +302,14 @@
           </div>
 
           <div class="control">
+            <label class="check">
+              <input type="checkbox" id="noBg">
+              <span>Remove container background</span>
+            </label>
+            <p class="small">Makes the #mainContainer background transparent (useful for overlays).</p>
+          </div>
+
+          <div class="control">
             <div class="control-head">
               <label for="hop">Idle hide threshold</label>
               <output id="hopValue" for="hop">5</output>
@@ -330,7 +338,7 @@
   </div>
 
   <script>
-    const DESIGN_KEYS = ['amuse', 'accent', 'art', 'radius', 'shadow', 'hop', 'preview'];
+    const DESIGN_KEYS = ['amuse', 'accent', 'art', 'radius', 'shadow', 'bg', 'hop', 'preview'];
     const elements = {
       amuse: document.getElementById('amuse'),
       customAccent: document.getElementById('customAccent'),
@@ -340,6 +348,7 @@
       cornerRadius: document.getElementById('cornerRadius'),
       radiusValue: document.getElementById('radiusValue'),
       shadow: document.getElementById('shadow'),
+      noBg: document.getElementById('noBg'),
       hop: document.getElementById('hop'),
       hopValue: document.getElementById('hopValue'),
       preview: document.getElementById('preview'),
@@ -366,6 +375,7 @@
       elements.cornerRadius.value = String(Number.isFinite(radius) ? Math.min(24, Math.max(0, radius)) : 10);
 
       elements.shadow.checked = params.get('shadow') !== '0';
+      elements.noBg.checked = params.get('bg') === '0';
 
       const hop = Number.parseInt(params.get('hop'), 10);
       elements.hop.value = String(Number.isFinite(hop) && hop >= 0 ? Math.min(30, hop) : 5);
@@ -387,6 +397,7 @@
       if (art !== 120) params.set('art', String(art));
       if (radius !== 10) params.set('radius', String(radius));
       if (!elements.shadow.checked) params.set('shadow', '0');
+      if (elements.noBg.checked) params.set('bg', '0');
       if (hop !== 5) params.set('hop', String(hop));
       if (includePreview) params.set('preview', '1');
 
@@ -448,6 +459,7 @@
       elements.artSize,
       elements.cornerRadius,
       elements.shadow,
+      elements.noBg,
       elements.hop
     ]) {
       element.addEventListener('input', () => render());
