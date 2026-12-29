@@ -750,13 +750,13 @@ function updateLyricByProgress(progress_ms) {
 
   if (currentLine !== lyricTargetLine) {
     lyricTargetLine = currentLine;
-    const hasLine = currentLine.trim() !== '';
+    const hasLine = hasDisplayLyric(currentLine);
     if (isAmuseMode) setAmuseTimesVisible(!hasLine);
     if (lyricFadeTimer !== null) clearTimeout(lyricFadeTimer);
     if (!isAmuseMode) lyricElem.style.opacity = '0';
     lyricFadeTimer = setTimeout(() => {
       lyricFadeTimer = null;
-      const fadeHasLine = currentLine.trim() !== '';
+      const fadeHasLine = hasDisplayLyric(currentLine);
       lyricElem.textContent = currentLine;
 
       if (fadeHasLine || isAmuseMode) {
@@ -776,6 +776,13 @@ function updateLyricByProgress(progress_ms) {
       }
     }, 120);
   }
+}
+
+function hasDisplayLyric(line) {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (isAmuseMode && /^[\u266a\u266b\s]+$/.test(trimmed)) return false;
+  return true;
 }
 
 function setAmuseTimesVisible(showTimes) {
