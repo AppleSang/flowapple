@@ -10,6 +10,7 @@
       --accent-bright: white;
       --corner-radius: 10px;
       --album-art-size: 120px;
+      --widget-bg: rgba(25, 24, 23, 0.74);
     }
 
     body {
@@ -300,7 +301,7 @@
       width: 100%;
       margin-bottom: -68px;
       border-radius: calc(var(--corner-radius) + 2px);
-      background: rgba(25, 24, 23, 0.74);
+      background: var(--widget-bg);
       pointer-events: none;
     }
 
@@ -368,7 +369,7 @@
       margin: 8px 0 0;
       padding: 0 14px;
       border-radius: calc(var(--corner-radius) + 2px);
-      background: rgba(25, 24, 23, 0.74);
+      background: var(--widget-bg);
       color: white;
       font-size: 15px;
       line-height: 1.25;
@@ -393,7 +394,7 @@
       margin: 8px 0 0;
       padding: 0 14px;
       border-radius: calc(var(--corner-radius) + 2px);
-      background: rgba(25, 24, 23, 0.74);
+      background: var(--widget-bg);
       color: white;
       font-size: 15px;
       font-weight: 600;
@@ -506,6 +507,8 @@
     if (isAmuseMode) document.documentElement.classList.add("amuse-mode");
     if (urlParams.get("shadow") === "0") document.documentElement.classList.add("no-shadow");
     if (urlParams.get("bg") === "0") document.documentElement.classList.add("no-main-bg");
+    const useWidgetBg = isAmuseMode && urlParams.get("wbg") === "1";
+    if (useWidgetBg) document.documentElement.style.setProperty("--widget-bg", "#191817");
     const readIntParam = (name, fallback, min, max) => {
       const value = Number.parseInt(urlParams.get(name), 10);
       return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -975,7 +978,6 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
     function applyAccentColors(color, brightColor) {
       document.documentElement.style.setProperty('--accent-color', color);
       document.documentElement.style.setProperty('--accent-bright', brightColor);
-      if (isAmuseMode) return;
 
       // Apply bright color to specific elements
       document.getElementById("songLabel").style.color = brightColor;
@@ -983,71 +985,91 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
       document.getElementById("lyric").style.color = brightColor;
       document.getElementById("progressTime").style.color = brightColor;
       document.getElementById("timeRemaining").style.color = brightColor;
+      document.getElementById("amuseTimeElapsed").style.color = brightColor;
+      document.getElementById("amuseTimeEnd").style.color = brightColor;
     }
 
     function updateThemeColor(imageUrl) {
-  if (customAccent) return;
+  if (customAccent && !useWidgetBg) return;
   const img = new Image();
   img.crossOrigin = "Anonymous";
   img.src = imageUrl;
   img.onload = function () {
-    const canvas = document.createElement("canvas");
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(img, 0, 0);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
 
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let r = 0, g = 0, b = 0, count = 0;
-    for (let i = 0; i < data.length; i += 4 * 50) {
-      r += data[i];
-      g += data[i + 1];
-      b += data[i + 2];
-      count++;
-    }
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let r = 0, g = 0, b = 0, count = 0;
+      for (let i = 0; i < data.length; i += 4 * 50) {
+        r += data[i];
+        g += data[i + 1];
+        b += data[i + 2];
+        count++;
+      }
 
-    r = Math.round(r / count);
-    g = Math.round(g / count);
-    b = Math.round(b / count);
-    const color = `rgb(${r},${g},${b})`;
-    const brightColor = brightenColor(color, 30); // tăng độ sáng thêm 30%
+      r = Math.round(r / count);
+      g = Math.round(g / count);
+      b = Math.round(b / count);
+      const color = `rgb(${r},${g},${b})`;
+      const brightColor = brightenColor(color, 30); // tăng độ sáng thêm 30%
 
-    applyAccentColors(color, brightColor);
+      if (useWidgetBg) {
+        document.documentElement.style.setProperty('--widget-bg', widgetBgColor(color));
+      }
+      if (!customAccent) applyAccentColors(color, brightColor);
+    } catch {}
   };
 }
 
 
-    function brightenColor(rgbStr, increase = 20) {
-  const rgbMatch = rgbStr.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
-  if (!rgbMatch) return rgbStr;
+    function rgbToHsl(rgbStr) {
+      const rgbMatch = rgbStr.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+      if (!rgbMatch) return null;
 
-  let [r, g, b] = rgbMatch.slice(1).map(Number);
+      let [r, g, b] = rgbMatch.slice(1).map(Number);
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      let h, s, l = (max + min) / 2;
 
-  // Convert RGB to HSL
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let h, s, l = (max + min) / 2;
-
-  if (max === min) {
-    h = s = 0; // achromatic
-  } else {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch(max) {
-      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
-      case g: h = (b - r) / d + 2; break;
-      case b: h = (r - g) / d + 4; break;
+      if (max === min) {
+        h = s = 0; // achromatic
+      } else {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        switch (max) {
+          case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+          case g: h = (b - r) / d + 2; break;
+          case b: h = (r - g) / d + 4; break;
+        }
+        h /= 6;
+      }
+      return { h, s, l };
     }
-    h /= 6;
-  }
 
-  // Increase lightness
-  l = Math.min(1, l + (increase / 100));
+    function hslString(hsl) {
+      return `hsl(${Math.round(hsl.h * 360)}, ${Math.round(hsl.s * 100)}%, ${Math.round(hsl.l * 100)}%)`;
+    }
 
-  // Convert back to HSL string
-  const hsl = `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
-  return hsl;
-}
+    function brightenColor(rgbStr, increase = 20) {
+      const hsl = rgbToHsl(rgbStr);
+      if (!hsl) return rgbStr;
+
+      // Increase lightness
+      hsl.l = Math.min(1, hsl.l + (increase / 100));
+      return hslString(hsl);
+    }
+
+    function widgetBgColor(rgbStr) {
+      const hsl = rgbToHsl(rgbStr);
+      if (!hsl) return "#191817";
+      hsl.s = Math.min(hsl.s, 0.8);
+      hsl.l = Math.max(0.06, Math.min(0.3, hsl.l * 0.6));
+      return hslString(hsl);
+    }
 
 
     const outer = document.getElementById("mainContainer");

@@ -305,6 +305,14 @@
             <p class="small">Compact card layout: lyric replaces the timer bar and progress follows the accent color.</p>
           </div>
 
+          <div class="control" id="widgetBgControl" hidden>
+            <label class="check">
+              <input type="checkbox" id="widgetBg">
+              <span>Màu nền của widget</span>
+            </label>
+            <p class="small">Solid, unblurred card background derived from the current album art for the title, lyric and timer cards.</p>
+          </div>
+
           <div class="control">
             <div class="control-head">
               <span>Accent color</span>
@@ -381,9 +389,11 @@
   </div>
 
   <script>
-    const DESIGN_KEYS = ['amuse', 'accent', 'art', 'radius', 'shadow', 'bg', 'hop', 'preview'];
+    const DESIGN_KEYS = ['amuse', 'wbg', 'accent', 'art', 'radius', 'shadow', 'bg', 'hop', 'preview'];
     const elements = {
       amuse: document.getElementById('amuse'),
+      widgetBgControl: document.getElementById('widgetBgControl'),
+      widgetBg: document.getElementById('widgetBg'),
       customAccent: document.getElementById('customAccent'),
       accentColor: document.getElementById('accentColor'),
       artSize: document.getElementById('artSize'),
@@ -405,6 +415,7 @@
     function readStateFromUrl() {
       const params = new URLSearchParams(window.location.search);
       elements.amuse.checked = params.has('amuse') && params.get('amuse') !== '0';
+      elements.widgetBg.checked = params.get('wbg') === '1';
 
       const accent = (params.get('accent') || '').replace(/^#/, '').toLowerCase();
       const validAccent = /^[0-9a-f]{6}$/.test(accent);
@@ -434,6 +445,7 @@
       const hop = Number(elements.hop.value);
 
       if (elements.amuse.checked) params.set('amuse', '1');
+      if (elements.amuse.checked && elements.widgetBg.checked) params.set('wbg', '1');
       if (elements.customAccent.checked) {
         params.set('accent', elements.accentColor.value.replace('#', '').toLowerCase());
       }
@@ -459,6 +471,7 @@
       elements.radiusValue.textContent = `${elements.cornerRadius.value} px`;
       elements.hopValue.textContent = elements.hop.value;
       elements.accentColor.disabled = !elements.customAccent.checked;
+      elements.widgetBgControl.hidden = !elements.amuse.checked;
 
       const playerUrl = buildUrl(false);
       elements.outputUrl.value = playerUrl;
@@ -497,6 +510,7 @@
 
     for (const element of [
       elements.amuse,
+      elements.widgetBg,
       elements.customAccent,
       elements.accentColor,
       elements.artSize,
