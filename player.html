@@ -509,6 +509,7 @@
     if (urlParams.get("bg") === "0") document.documentElement.classList.add("no-main-bg");
     const useWidgetBg = isAmuseMode && urlParams.get("wbg") === "1";
     if (useWidgetBg) document.documentElement.style.setProperty("--widget-bg", "#191817");
+    const disableLyrics = urlParams.get("lyric") === "0";
     const readIntParam = (name, fallback, min, max) => {
       const value = Number.parseInt(urlParams.get(name), 10);
       return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -715,7 +716,7 @@ function updateLyricByProgress(progress_ms) {
   const lyricElem = document.getElementById('lyric');
   const songInfoElem = document.getElementById('songInfo');
 
-  if (!lyricData || !lyricData.lyrics || lyricData.lyrics.length === 0) {
+  if (disableLyrics || !lyricData || !lyricData.lyrics || lyricData.lyrics.length === 0) {
     if (lyricFadeTimer !== null) {
       clearTimeout(lyricFadeTimer);
       lyricFadeTimer = null;
@@ -908,7 +909,7 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
     if (trackId !== currentTrackId) {
       currentTrackId = trackId;
       lyricTargetLine = null;
-      lyricData = isPreviewMode ? PREVIEW_LYRICS : await fetchLyrics(currentTrackId, albumArt);
+      lyricData = disableLyrics ? null : (isPreviewMode ? PREVIEW_LYRICS : await fetchLyrics(currentTrackId, albumArt));
     }
   }
 
