@@ -1,9 +1,13 @@
 import { spotifyTokenManager } from './tokenManager.js';
 import { spotifyClient } from './client.js';
 
-export async function requireSpotifyLogin() {
+export async function trySpotifyLogin() {
   if (await spotifyTokenManager.isLoggedIn()) return true;
-  if (await spotifyTokenManager.autoLogin()) return true;
+  return spotifyTokenManager.autoLogin();
+}
+
+export async function requireSpotifyLogin() {
+  if (await trySpotifyLogin()) return true;
   return showSpotifyLogin();
 }
 

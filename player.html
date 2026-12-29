@@ -614,24 +614,54 @@
       setTimeout(GetCurrentlyPlaying, delay);
     }
 
+    let reauthShown = false;
+
+    function showReauth() {
+      if (reauthShown) return;
+      reauthShown = true;
+      document.getElementById("songLabel").innerText = "You Need Re Auth Spotify";
+      document.getElementById("artistLabel").innerText = "Re-auth with a fresh sp_dc cookie";
+      document.getElementById("progressBar").style.width = "0%";
+      document.getElementById("progressTime").innerText = "0:00";
+      document.getElementById("timeRemaining").innerText = "-0:00";
+      document.getElementById("mainContainer").style.opacity = 1;
+      currentState = true;
+      lyricData = null;
+      currentSongUri = "";
+      currentTrackId = null;
+      lyricTargetLine = null;
+      timelineAnchorMs = 0;
+      timelineDurationMs = 0;
+      stopTimeline();
+      updateLyricByProgress(0);
+      renderTimeline();
+    }
+
     async function GetCurrentlyPlayingWithCookies(spotifyClient) {
       let delay = POLL_ERROR_MS;
       try {
         const data = await spotifyClient.getCurrentlyPlaying();
         if (data) await UpdatePlayer(data);
         delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
-      } catch {
+      } catch (error) {
+        if (error?.status === 401 || error?.status === 403) {
+          showReauth();
+          return;
+        }
         delay = POLL_ERROR_MS;
       }
       setTimeout(() => GetCurrentlyPlayingWithCookies(spotifyClient), delay);
     }
 
     async function startCookieMode() {
-      const [{ spotifyClient }, { requireSpotifyLogin }] = await Promise.all([
+      const [{ spotifyClient }, { trySpotifyLogin }] = await Promise.all([
         import('./spotify/client.js'),
         import('./spotify/page.js')
       ]);
-      if (!(await requireSpotifyLogin())) return;
+      if (!(await trySpotifyLogin())) {
+        showReauth();
+        return;
+      }
       spotifyCookieClient = spotifyClient;
       GetCurrentlyPlayingWithCookies(spotifyClient);
     }
