@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Readable } from 'node:stream';
-import { totpAt, normalizeNowPlaying, handleRequest, requestCredentials, spotifyProxyUrl, lyricsUrl } from './server.js';
+import { totpAt, normalizeNowPlaying, handleRequest, requestCredentials, lyricsUrl } from './server.js';
+
+const MOCK_DC = 'MOCK_DC_0123456789abcdef';
+const FAIL_DC = 'FAIL_DC_0123456789abcdef';
 
 test('Spotify web-player TOTP v61 matches the known test vector', () => {
   assert.equal(totpAt(1777993436 * 1000), '031750');
@@ -42,7 +45,7 @@ test('connect cluster becomes the player-compatible now-playing shape', () => {
   assert.equal(playing.item.album.images[0].url, 'https://i.scdn.co/image/cover123');
 });
 
-test('idle or paused playback is handled safely', () => {
+test('idle, paused and advertisement playback are handled safely', () => {
   assert.equal(normalizeNowPlaying({ cluster: { player_state: {} } }), null);
   const paused = normalizeNowPlaying({
     player_state: {
@@ -55,6 +58,31 @@ test('idle or paused playback is handled safely', () => {
   }, 9000);
   assert.equal(paused.is_playing, false);
   assert.equal(paused.progress_ms, 5000);
+
+  const ad = normalizeNowPlaying({
+    cluster: {
+      player_state: {
+        track: { uri: 'spotify:ad:xyz', metadata: {} },
+        is_playing: true,
+        is_paused: false,
+        timestamp: '1000'
+      }
+    }
+  }, 3000);
+  assert.equal(ad.is_ad, true);
+  assert.equal(ad.currently_playing_type, 'ad');
+  assert.equal(ad.is_playing, true);
+  assert.equal(ad.item, null);
+
+  const flagged = normalizeNowPlaying({
+    player_state: {
+      track: { uri: 'spotify:track:x', metadata: { is_advertisement: 'true', duration: '30000' } },
+      is_playing: true,
+      is_paused: false
+    }
+  }, 3000);
+  assert.equal(flagged.is_ad, true);
+  assert.equal(flagged.item, null);
 });
 
 test('stateless API requires credentials in URL or headers and allows them via CORS', async () => {
@@ -82,38 +110,33 @@ test('stateless API requires credentials in URL or headers and allows them via C
   }
 });
 
-test('API reads credentials from query params and never forwards them to Spotify', () => {
+test('API reads valid credentials from query params or headers and never forwards them to Spotify', () => {
+  const queryDc = 'QUERY_DC_0123456789+plus';
   assert.deepEqual(
-    requestCredentials(new URL('http://localhost/api/spotify/account?sp_dc=a%2Bb&sp_key=c%26d'), { headers: {} }),
-    { spDc: 'a+b' }
+    requestCredentials(new URL(`http://localhost/api/spotify/account?sp_dc=${encodeURIComponent(queryDc)}&sp_key=c%26d`), { headers: {} }),
+    { spDc: queryDc }
   );
   assert.deepEqual(
-    requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: { 'x-flowapple-sp-dc': 'H_DC', 'x-flowapple-sp-key': 'H_KEY' } }),
-    { spDc: 'H_DC' }
+    requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: { 'x-flowapple-sp-dc': MOCK_DC, 'x-flowapple-sp-key': 'H_KEY' } }),
+    { spDc: MOCK_DC }
   );
   assert.throws(() => requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: {} }), /Not authenticated/);
   assert.throws(() => requestCredentials(new URL('http://localhost/api/spotify/account?sp_key=ONLY_KEY'), { headers: {} }), /Not authenticated/);
+  assert.throws(() => requestCredentials(new URL('http://localhost/api/spotify/account?sp_dc=ONLY_DC'), { headers: {} }), /Enter a valid sp_dc cookie/);
+  assert.throws(() => requestCredentials(new URL(`http://localhost/api/spotify/account?sp_dc=${encodeURIComponent('bad cookie value 0123456789')}`), { headers: {} }), /Enter a valid sp_dc cookie/);
   assert.deepEqual(
-    requestCredentials(new URL('http://localhost/api/spotify/account?sp_dc=ONLY_DC'), { headers: {} }),
-    { spDc: 'ONLY_DC' }
-  );
-  assert.deepEqual(
-    requestCredentials(new URL('http://localhost/api/spotify/account'), { headers: { 'x-flowapple-sp-dc': 'H_DC' } }),
-    { spDc: 'H_DC' }
-  );
-  assert.equal(
-    spotifyProxyUrl(new URL('http://localhost/api/spotify/proxy/me/player?method=GET&market=US&sp_dc=secret&sp_key=secret')).href,
-    'https://api.spotify.com/v1/me/player?market=US'
+    requestCredentials(new URL(`http://localhost/api/spotify/account?sp_dc=${MOCK_DC}`), { headers: {} }),
+    { spDc: MOCK_DC }
   );
 });
 
-test('access-token accepts a pre-parsed Vercel request body', async () => {
+function mockAccessTokenRequest(body) {
   const request = Readable.from([]);
   Object.assign(request, {
     method: 'POST',
     url: '/api/spotify/access-token',
     headers: { host: 'localhost' },
-    body: { sp_dc: '' }
+    body
   });
   let status;
   let payload = '';
@@ -123,9 +146,42 @@ test('access-token accepts a pre-parsed Vercel request body', async () => {
     writeHead(code) { status = code; },
     end(chunk) { if (chunk) payload += chunk; }
   };
-  await handleRequest(request, response);
-  assert.equal(status, 400);
-  assert.deepEqual(JSON.parse(payload), { error: 'Enter your sp_dc cookie.' });
+  return { request, response, result: () => ({ status, body: JSON.parse(payload) }) };
+}
+
+test('access-token accepts a pre-parsed Vercel request body and rejects invalid cookies', async () => {
+  for (const [body, error] of [
+    [{ sp_dc: '' }, 'Enter your sp_dc cookie.'],
+    [{ sp_dc: 'short' }, 'Enter a valid sp_dc cookie.']
+  ]) {
+    const { request, response, result } = mockAccessTokenRequest(body);
+    await handleRequest(request, response);
+    assert.deepEqual(result(), { status: 400, body: { error } });
+  }
+});
+
+test('failed cookie checks are not kept in the session cache', async () => {
+  const realFetch = globalThis.fetch;
+  let tokenCalls = 0;
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (url.startsWith('https://open.spotify.com/api/server-time')) return Response.json({ serverTime: Date.now() });
+    if (url.startsWith('https://open.spotify.com/api/token')) {
+      tokenCalls++;
+      return Response.json({ error: 'invalid' }, { status: 401 });
+    }
+    throw new Error(`Unexpected fetch ${url}`);
+  };
+  try {
+    for (let i = 0; i < 2; i++) {
+      const { request, response, result } = mockAccessTokenRequest({ sp_dc: FAIL_DC });
+      await handleRequest(request, response);
+      assert.deepEqual(result(), { status: 401, body: { error: 'Spotify rejected these cookies. Copy a fresh sp_dc from open.spotify.com.' } });
+    }
+    assert.equal(tokenCalls, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('lyrics and canvas routes validate input', async () => {
@@ -137,7 +193,10 @@ test('lyrics and canvas routes validate input', async () => {
       const noAuth = await fetch(`${base}/api/spotify/${route}?trackId=abc`);
       assert.equal(noAuth.status, 401);
       assert.deepEqual(await noAuth.json(), { error: 'Not authenticated. Log in first.' });
-      const badTrack = await fetch(`${base}/api/spotify/${route}?sp_dc=fake&trackId=..%2Fbad`);
+      const badCookie = await fetch(`${base}/api/spotify/${route}?sp_dc=fake&trackId=abc`);
+      assert.equal(badCookie.status, 400);
+      assert.deepEqual(await badCookie.json(), { error: 'Enter a valid sp_dc cookie.' });
+      const badTrack = await fetch(`${base}/api/spotify/${route}?sp_dc=${MOCK_DC}&trackId=..%2Fbad`);
       assert.equal(badTrack.status, 400);
       assert.deepEqual(await badTrack.json(), { error: 'Enter a valid Spotify trackId.' });
     }
@@ -151,9 +210,28 @@ test('lyrics and canvas routes validate input', async () => {
   }
 });
 
-test('lyrics and canvas endpoints call Spotify web-player services', async () => {
+test('local static server only exposes public pages and assets', async () => {
+  const server = http.createServer(handleRequest);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/`)).status, 200);
+    assert.equal((await fetch(`${base}/callback`)).status, 200);
+    assert.equal((await fetch(`${base}/player`)).status, 200);
+    assert.equal((await fetch(`${base}/spotify/tokenManager.js`)).status, 200);
+    assert.equal((await fetch(`${base}/server.js`)).status, 404);
+    assert.equal((await fetch(`${base}/package.json`)).status, 404);
+    assert.equal((await fetch(`${base}/.git/config`)).status, 404);
+    assert.equal((await fetch(`${base}/README.md`)).status, 404);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('lyrics and canvas endpoints call Spotify web-player services and reuse the cached session', async () => {
   const realFetch = globalThis.fetch;
   const calls = [];
+  let tokenCalls = 0;
   globalThis.fetch = async (input, options = {}) => {
     const url = String(input);
     calls.push({ url, options });
@@ -161,7 +239,8 @@ test('lyrics and canvas endpoints call Spotify web-player services', async () =>
       return Response.json({ serverTime: Date.now() });
     }
     if (url.startsWith('https://open.spotify.com/api/token')) {
-      assert.equal(options.headers.Cookie, 'sp_dc=MOCK_DC');
+      tokenCalls++;
+      assert.equal(options.headers.Cookie, `sp_dc=${MOCK_DC}`);
       return Response.json({ accessToken: 'ACCESS', clientId: 'CLIENT', accessTokenExpirationTimestampMs: Date.now() + 3600_000 });
     }
     if (url === 'https://clienttoken.spotify.com/v1/clienttoken') {
@@ -190,7 +269,7 @@ test('lyrics and canvas endpoints call Spotify web-player services', async () =>
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const image = encodeURIComponent('https://i.scdn.co/image/cover');
-    const lyricsRes = await realFetch(`${base}/api/spotify/lyrics?sp_dc=MOCK_DC&trackId=4cOdK2wGLETKBW3PvgPWqT&image=${image}`);
+    const lyricsRes = await realFetch(`${base}/api/spotify/lyrics?sp_dc=${MOCK_DC}&trackId=4cOdK2wGLETKBW3PvgPWqT&image=${image}`);
     assert.equal(lyricsRes.status, 200);
     assert.deepEqual(await lyricsRes.json(), { lyrics: [{ startTimeMs: '1000', words: 'Hello' }, { startTimeMs: '2000', words: 'World' }] });
     const lyricCall = calls.find(call => call.url.includes('/color-lyrics/v2/'));
@@ -198,12 +277,13 @@ test('lyrics and canvas endpoints call Spotify web-player services', async () =>
       lyricCall.url,
       'https://spclient.wg.spotify.com/color-lyrics/v2/track/4cOdK2wGLETKBW3PvgPWqT/image/https%3A%2F%2Fi.scdn.co%2Fimage%2Fcover?format=json&vocalRemoval=false'
     );
-    const emptyRes = await realFetch(`${base}/api/spotify/lyrics?sp_dc=MOCK_DC&trackId=NOLYRICS`);
+    const emptyRes = await realFetch(`${base}/api/spotify/lyrics?sp_dc=${MOCK_DC}&trackId=NOLYRICS`);
     assert.equal(emptyRes.status, 200);
     assert.deepEqual(await emptyRes.json(), { lyrics: [] });
-    const canvasRes = await realFetch(`${base}/api/spotify/canvas?sp_dc=MOCK_DC&trackId=4cOdK2wGLETKBW3PvgPWqT`);
+    const canvasRes = await realFetch(`${base}/api/spotify/canvas?sp_dc=${MOCK_DC}&trackId=4cOdK2wGLETKBW3PvgPWqT`);
     assert.equal(canvasRes.status, 200);
     assert.deepEqual(await canvasRes.json(), { url: 'https://canvaz.scdn.co/video.mp4', type: 'VIDEO' });
+    assert.equal(tokenCalls, 1);
   } finally {
     globalThis.fetch = realFetch;
     await new Promise(resolve => server.close(resolve));

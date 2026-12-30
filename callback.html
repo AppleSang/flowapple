@@ -142,8 +142,11 @@
     </div>
   </div>
 
-  <script>
-    let clientId, clientSecret, refreshToken;
+  <script type="module">
+    import { loadOAuthPending, clearOAuthPending, exchangeOAuthCode, hasOAuthSession } from './spotify/oauth.js';
+    import { getUrlCredentials, appendCredentials } from './spotify/config.js';
+    import { loadCredentials } from './spotify/storage.js';
+
     let warningPopupShown = false;
 
     function showWarningPopup() {
@@ -169,58 +172,39 @@
       }, 1000);
     }
 
-    async function getRefreshToken() {
-      const params = new URLSearchParams(window.location.search);
+    async function getRefreshToken(params) {
       const code = params.get('code');
-      const state = JSON.parse(atob(params.get('state')));
-      const redirectUri = 'https://applesang.github.io/flowapple/callback';
-
-      clientId = state.clientId;
-      clientSecret = state.clientSecret;
-
-      const creds = btoa(`${clientId}:${clientSecret}`);
-
-      const res = await fetch('https://accounts.spotify.com/api/token', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Basic ${creds}`,
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body: `grant_type=authorization_code&code=${code}&redirect_uri=${encodeURIComponent(redirectUri)}`
+      const state = params.get('state') || '';
+      const pending = loadOAuthPending();
+      if (!pending || state !== pending.state) throw new Error('Login session expired or state mismatch. Go back and try Authorization again.');
+      await exchangeOAuthCode({
+        code,
+        verifier: pending.verifier,
+        clientId: pending.clientId,
+        redirectUri: pending.redirectUri
       });
-
-      const data = await res.json();
-      if (data.refresh_token) {
-        refreshToken = data.refresh_token;
-        document.getElementById('status').textContent = '✅ Logged in with Spotify ✅';
-        document.getElementById('output').textContent = 'Choose Mode:';
-        document.getElementById('menu').style.display = 'block';
-      } else {
-        document.getElementById('output').textContent = '❌ Failed to get refresh token. Redirecting...';
-        console.error(data);
-        setTimeout(() => {
-          window.location.href = 'https://applesang.github.io/flowapple/';
-        }, 4000);
-      }
+      clearOAuthPending();
+      document.getElementById('status').textContent = 'Logged in with Spotify.';
+      document.getElementById('output').textContent = 'Choose Mode:';
+      document.getElementById('menu').style.display = 'block';
     }
 
-    async function goTo(targetPage) {
-      const [{ getUrlCredentials, appendCredentials }, { loadCredentials }] = await Promise.all([
-        import('./spotify/config.js'),
-        import('./spotify/storage.js')
-      ]);
-      if (!clientId || !clientSecret || !refreshToken) {
-        const credentials = getUrlCredentials() || loadCredentials();
-        window.location.href = appendCredentials(`${targetPage}`, credentials);
-        return;
-      }
-      const url = `${targetPage}?cid=${encodeURIComponent(clientId)}&cs=${encodeURIComponent(clientSecret)}&rt=${encodeURIComponent(refreshToken)}`;
-      window.location.href = appendCredentials(url, getUrlCredentials());
+    function goTo(targetPage) {
+      const credentials = getUrlCredentials() || loadCredentials();
+      const page = `${targetPage}.html`;
+      window.location.href = credentials ? appendCredentials(page, credentials) : page;
     }
+    window.goTo = goTo;
 
     async function startCookieDashboard() {
       const status = document.getElementById('status');
       const output = document.getElementById('output');
+      if (!getUrlCredentials() && !loadCredentials() && hasOAuthSession()) {
+        status.textContent = 'Logged in with Spotify.';
+        output.textContent = 'Choose Mode:';
+        document.getElementById('menu').style.display = 'block';
+        return;
+      }
       status.textContent = 'Checking Spotify cookies...';
       const [{ spotifyClient }, { requireSpotifyLogin }] = await Promise.all([
         import('./spotify/client.js'),
@@ -229,18 +213,27 @@
       if (!(await requireSpotifyLogin())) return;
       try {
         const profile = await spotifyClient.getProfile();
-        status.textContent = `✅ Logged in as ${profile.display_name || profile.id} ✅`;
+        status.textContent = `Logged in as ${profile.display_name || profile.id}.`;
         output.textContent = 'Choose Mode:';
         document.getElementById('menu').style.display = 'block';
       } catch (error) {
-        status.textContent = '❌ Could not load the Spotify account';
+        status.textContent = 'Could not load the Spotify account';
         output.textContent = error.message || 'Check your cookies and server URL.';
       }
     }
 
+    const params = new URLSearchParams(window.location.search);
     showWarningPopup();
-    if (new URLSearchParams(window.location.search).has('code')) {
-      getRefreshToken();
+    if (params.get('error')) {
+      clearOAuthPending();
+      document.getElementById('status').textContent = 'Spotify login was cancelled or denied.';
+      document.getElementById('output').textContent = params.get('error_description') || params.get('error');
+    } else if (params.has('code')) {
+      getRefreshToken(params).catch(error => {
+        clearOAuthPending();
+        document.getElementById('status').textContent = 'Could not finish Spotify login';
+        document.getElementById('output').textContent = error.message || 'Go back and try Authorization again.';
+      });
     } else {
       startCookieDashboard();
     }

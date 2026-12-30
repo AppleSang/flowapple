@@ -12,6 +12,10 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT || 4173);
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.mp4': 'video/mp4' };
 const tokenCache = new Map();
+const MAX_TOKEN_SESSIONS = 500;
+const CONNECT_CACHE_MS = 1500;
+const SP_DC_PATTERN = /^[A-Za-z0-9._~+/=%:-]{20,4096}$/;
+const PUBLIC_FILE = /^(?:[A-Za-z0-9-]+\.html|spotify\/[A-Za-z]+\.js|texturepack\/[A-Za-z0-9._-]+\.(?:png|mp4))$/;
 
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0';
 const WEB_CLIENT_VERSION = '1.3.8.509.g26b6eac7300d';
@@ -134,17 +138,33 @@ function sessionKey(spDc) {
   return createHash('sha256').update(spDc).digest('hex');
 }
 
+function validateSpDc(value) {
+  const spDc = String(value || '').trim();
+  if (!spDc) throw httpError(400, 'Enter your sp_dc cookie.');
+  if (!SP_DC_PATTERN.test(spDc)) throw httpError(400, 'Enter a valid sp_dc cookie.');
+  return spDc;
+}
+
+function storeSession(session) {
+  tokenCache.delete(session.key);
+  tokenCache.set(session.key, session);
+  while (tokenCache.size > MAX_TOKEN_SESSIONS) tokenCache.delete(tokenCache.keys().next().value);
+}
+
 async function getSession(spDc, force = false) {
   const key = sessionKey(spDc);
   let session = tokenCache.get(key);
-  if (!session) {
-    session = { key, spDc, deviceId: randomBytes(16).toString('hex'), accessToken: null, clientId: '', expiresAt: 0, clientToken: null, clientTokenExpiresAt: 0 };
-    tokenCache.set(key, session);
+  if (session) {
+    storeSession(session);
+    if (!force && session.accessToken && session.expiresAt > Date.now() + 120_000) return session;
+  } else {
+    session = { key, spDc, deviceId: randomBytes(16).toString('hex'), accessToken: null, clientId: '', expiresAt: 0, clientToken: null, clientTokenExpiresAt: 0, connectCluster: null, connectClusterAt: 0 };
+    storeSession(session);
   }
-  if (!force && session.accessToken && session.expiresAt > Date.now() + 120_000) return session;
   if (!session.refreshing) {
     session.refreshing = requestWebToken(spDc)
-      .then(fresh => { Object.assign(session, fresh); return session; })
+      .then(fresh => { Object.assign(session, fresh); storeSession(session); return session; })
+      .catch(error => { if (tokenCache.get(key) === session) tokenCache.delete(key); throw error; })
       .finally(() => { session.refreshing = null; });
   }
   return session.refreshing;
@@ -228,6 +248,10 @@ async function internalFetch(session, url, options = {}, retried = false) {
   if (response.status === 401 && !retried) {
     await response.arrayBuffer().catch(() => {});
     return internalFetch(session, url, options, true);
+  }
+  if (response.status === 401 || response.status === 403) {
+    const cached = tokenCache.get(sessionKey(session.spDc));
+    if (cached?.accessToken === current.accessToken) tokenCache.delete(cached.key);
   }
   return response;
 }
@@ -359,36 +383,54 @@ function openDealer(accessToken) {
 
 async function fetchConnectCluster(session) {
   const current = await getSession(session.spDc);
-  const { socket, connectionId } = await openDealer(current.accessToken);
-  const url = `https://spclient.wg.spotify.com/connect-state/v1/devices/${session.deviceId}-observer`;
-  const observerHeaders = { 'X-Spotify-Connection-Id': connectionId };
-  try {
-    const response = await internalFetch(session, url, {
-      method: 'PUT',
-      headers: { ...observerHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        member_type: 'CONNECT_STATE',
-        device: { device_info: { capabilities: { can_be_player: false, hidden: true, needs_full_player_state: true } } }
-      })
-    });
-    return await readSpotifyJson(response, 'connect state');
-  } finally {
-    try {
-      const cleanup = await internalFetch(session, url, { method: 'DELETE', headers: observerHeaders, signal: AbortSignal.timeout(3000) });
-      await cleanup.arrayBuffer().catch(() => {});
-    } catch { /* Best effort observer cleanup. */ }
-    socket.close();
+  if (current.connectCluster && Date.now() - current.connectClusterAt < CONNECT_CACHE_MS) return current.connectCluster;
+  if (!current.connectRefreshing) {
+    current.connectRefreshing = (async () => {
+      const { socket, connectionId } = await openDealer(current.accessToken);
+      const url = `https://spclient.wg.spotify.com/connect-state/v1/devices/${current.deviceId}-observer`;
+      const observerHeaders = { 'X-Spotify-Connection-Id': connectionId };
+      try {
+        const response = await internalFetch(current, url, {
+          method: 'PUT',
+          headers: { ...observerHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            member_type: 'CONNECT_STATE',
+            device: { device_info: { capabilities: { can_be_player: false, hidden: true, needs_full_player_state: true } } }
+          })
+        });
+        const cluster = await readSpotifyJson(response, 'connect state');
+        current.connectCluster = cluster;
+        current.connectClusterAt = Date.now();
+        return cluster;
+      } finally {
+        try {
+          const cleanup = await internalFetch(current, url, { method: 'DELETE', headers: observerHeaders, signal: AbortSignal.timeout(3000) });
+          await cleanup.arrayBuffer().catch(() => {});
+        } catch { /* Best effort observer cleanup. */ }
+        socket.close();
+      }
+    })().finally(() => { current.connectRefreshing = null; });
   }
+  return current.connectRefreshing;
+}
+
+function isAdPlayer(player, cluster, raw) {
+  const parts = player?.track?.metadata || {};
+  const uris = [player?.track?.uri, parts.uri, parts.entity_uri].map(value => String(value || '').toLowerCase());
+  if (uris.some(uri => /^spotify:(?:ad|advertisement)(?::|$)/.test(uri))) return true;
+  const flag = value => /^(?:1|true|yes)$/i.test(String(value ?? ''));
+  if ([raw?.is_ad, raw?.is_advertisement, cluster?.is_ad, cluster?.is_advertisement, player?.is_ad, player?.is_advertisement].some(flag)) return true;
+  if ([parts.is_ad, parts.is_advertisement, parts.ad, parts.is_audio_ad, parts.advertisement].some(flag)) return true;
+  if (parts.ad_id || parts.advertisement_id || parts.ad_type) return true;
+  const type = String(raw?.currently_playing_type || cluster?.currently_playing_type || parts.content_type || parts.media_type || '').toLowerCase();
+  return /^(?:ad|advertisement|audio_ad|video_ad)$/.test(type);
 }
 
 export function normalizeNowPlaying(raw, now = Date.now()) {
   const cluster = raw?.cluster || raw;
   const player = cluster?.player_state;
-  const match = /^spotify:(track|episode):(.+)$/.exec(player?.track?.uri || '');
-  if (!match) return null;
-  const parts = player.track.metadata || {};
-  const id = match[2];
-  const isEpisode = match[1] === 'episode';
+  if (!player) return null;
+  const parts = player.track?.metadata || {};
   const duration = Number(parts.duration) || Number(player.duration) || 0;
   const playing = Boolean(player.is_playing) && !player.is_paused;
   const stateTimestamp = Number(player.timestamp) || 0;
@@ -399,6 +441,22 @@ export function normalizeNowPlaying(raw, now = Date.now()) {
     progress += Math.max(0, now - serverTimestamp);
   }
   progress = Math.round(Math.max(0, Math.min(progress, duration || progress)));
+  const activeDevice = cluster.devices?.[cluster.active_device_id];
+  if (isAdPlayer(player, cluster, raw)) {
+    return {
+      timestamp: now,
+      device: { name: activeDevice?.name || '' },
+      progress_ms: progress,
+      is_playing: playing,
+      currently_playing_type: 'ad',
+      is_ad: true,
+      item: null
+    };
+  }
+  const match = /^spotify:(track|episode):(.+)$/.exec(player?.track?.uri || '');
+  if (!match) return null;
+  const id = match[2];
+  const isEpisode = match[1] === 'episode';
   const artists = [];
   for (let i = 0; ; i++) {
     const name = parts[i ? `artist_name:${i}` : 'artist_name'];
@@ -408,7 +466,6 @@ export function normalizeNowPlaying(raw, now = Date.now()) {
   let image = parts.image_large_url || parts.image_url || '';
   if (image.startsWith('spotify:image:')) image = `https://i.scdn.co/image/${image.slice('spotify:image:'.length)}`;
   const images = image ? [{ url: image }] : [];
-  const activeDevice = cluster.devices?.[cluster.active_device_id];
   return {
     timestamp: now,
     device: { name: activeDevice?.name || '' },
@@ -436,16 +493,7 @@ export function requestCredentials(url, request) {
   };
   const spDc = String(url.searchParams.get('sp_dc') || '').trim() || read('x-flowapple-sp-dc');
   if (!spDc) throw httpError(401, 'Not authenticated. Log in first.');
-  return { spDc };
-}
-
-export function spotifyProxyUrl(url) {
-  const target = new URL(`https://api.spotify.com/v1${url.pathname.replace('/api/spotify/proxy', '')}`);
-  // Never forward the FlowApple cookies to Spotify.
-  for (const [key, value] of url.searchParams) {
-    if (!['method', 'sp_dc', 'sp_key'].includes(key)) target.searchParams.append(key, value);
-  }
-  return target;
+  return { spDc: validateSpDc(spDc) };
 }
 
 export async function handleRequest(request, response) {
@@ -458,8 +506,7 @@ export async function handleRequest(request, response) {
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
     if (url.pathname === '/api/spotify/access-token' && request.method === 'POST') {
       const body = await readBody(request).catch(() => ({}));
-      const sp_dc = String(url.searchParams.get('sp_dc') || body?.sp_dc || '').trim();
-      if (!sp_dc) return sendJson(response, 400, { error: 'Enter your sp_dc cookie.' });
+      const sp_dc = validateSpDc(url.searchParams.get('sp_dc') || body?.sp_dc);
       const session = await getSession(sp_dc);
       return sendJson(response, 200, {
         access_token: session.accessToken,
@@ -491,32 +538,18 @@ export async function handleRequest(request, response) {
       const trackId = requireTrackId(url);
       return sendJson(response, 200, await fetchCanvas(await getSession(credentials.spDc), trackId));
     }
-    if (url.pathname === '/api/spotify/proxy') {
-      const credentials = requestCredentials(url, request);
-      const current = await getSession(credentials.spDc);
-      const proxyUrl = spotifyProxyUrl(url);
-      const proxyMethod = url.searchParams.get('method') || 'GET';
-      const body = proxyMethod === 'GET' || proxyMethod === 'HEAD' ? null : await readBody(request).catch(() => null);
-      let proxyResponse;
-      try {
-        proxyResponse = await fetch(proxyUrl, {
-          method: proxyMethod,
-          headers: { Authorization: `Bearer ${current.accessToken}`, 'User-Agent': USER_AGENT, Accept: 'application/json' },
-          body: body ? JSON.stringify(body) : undefined,
-          signal: AbortSignal.timeout(12_000)
-        });
-      } catch {
-        return sendJson(response, 502, { error: 'Network error while contacting Spotify.' });
-      }
-      const proxyBody = await proxyResponse.text();
-      const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
-      if (proxyResponse.headers.get('retry-after')) headers['Retry-After'] = proxyResponse.headers.get('retry-after');
-      response.writeHead(proxyResponse.status, headers);
-      return response.end(proxyBody);
-    }
     if (url.pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'Not found.' });
     if (request.method !== 'GET' && request.method !== 'HEAD') return sendJson(response, 405, { error: 'Method not allowed.' });
-    const file = normalize(join(root, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)));
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    } catch {
+      throw httpError(400, 'Invalid path.');
+    }
+    let relativePath = decodedPath.replace(/^\/+/, '');
+    if (/^(?:index|callback|canvas|lyric|player|player-design)$/.test(relativePath)) relativePath += '.html';
+    if (!PUBLIC_FILE.test(relativePath)) return sendJson(response, 404, { error: 'Not found.' });
+    const file = normalize(join(root, relativePath));
     if (!file.startsWith(root)) return sendJson(response, 403, { error: 'Forbidden.' });
     const info = await stat(file);
     if (!info.isFile()) return sendJson(response, 404, { error: 'Not found.' });
@@ -536,5 +569,5 @@ export async function handleRequest(request, response) {
 }
 
 if (!process.env.VERCEL && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  http.createServer(handleRequest).listen(port, () => console.log(`FlowApple is running at http://localhost:${port}`));
+  http.createServer(handleRequest).listen(port, '127.0.0.1', () => console.log(`FlowApple is running at http://localhost:${port}`));
 }

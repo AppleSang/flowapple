@@ -32,8 +32,43 @@
   <div id="lyric"></div>
 
   <script>
-    function sleep(ms) {
-      return new Promise(resolve => setTimeout(resolve, ms));
+    const POLL_PLAYING_MS = 1000;
+    const POLL_IDLE_MS = 1000;
+    const POLL_ERROR_MS = 1000;
+    const LYRIC_RETRY_MS = 5000;
+
+    let lyricData = null;
+    let currentTrackId = null;
+    let lyricLoadedTrackId = null;
+    let lyricRetryAt = 0;
+    let lyricClient = null;
+    let lyricAnchorMs = 0;
+    let lyricAnchorAt = 0;
+    let lyricDurationMs = 0;
+    let lyricPlaying = false;
+    let lyricTimelineTrackId = null;
+    let lyricPolledMs = null;
+    let lyricFrameId = null;
+    let lyricTargetLine = '';
+    let lyricFadeTimer = null;
+
+    function clearLyricFade() {
+      if (lyricFadeTimer !== null) {
+        clearTimeout(lyricFadeTimer);
+        lyricFadeTimer = null;
+      }
+    }
+
+    function showAuthError(message) {
+      stopLyricTimeline();
+      clearLyricFade();
+      lyricTargetLine = '';
+      lyricDurationMs = 0;
+      const lyricElem = document.getElementById('lyric');
+      lyricElem.style.opacity = 1;
+      lyricElem.style.color = '#c0392b';
+      lyricElem.textContent = message;
+      document.title = 'FlowApple // Lyric';
     }
 
     async function fetchLyrics(trackId, imageUrl = '') {
@@ -48,7 +83,7 @@
       const url = `https://spotify-fetcher-orpin.vercel.app/lyric?trackId=${encodeURIComponent(trackId)}`;
       try {
         const res = await fetch(url);
-        if (!res.ok) throw new Error('Lỗi lấy dữ liệu: ' + res.status);
+        if (!res.ok) throw new Error('Lyrics request failed: ' + res.status);
         return await res.json();
       } catch (err) {
         console.error(err);
@@ -56,77 +91,38 @@
       }
     }
 
-    async function getAccessToken(cid, cs, rt) {
-      const creds = btoa(`${cid}:${cs}`);
-      try {
-        const res = await fetch('https://accounts.spotify.com/api/token', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Basic ${creds}`,
-            'Content-Type': 'application/x-www-form-urlencoded'
-          },
-          body: `grant_type=refresh_token&refresh_token=${rt}`
-        });
-        if (!res.ok) throw new Error('Lỗi lấy access token');
-        const data = await res.json();
-        return data.access_token;
-      } catch (err) {
-        console.error(err);
-        return null;
+    async function getOAuthTrackInfo(oauthFetch) {
+      const res = await oauthFetch('https://api.spotify.com/v1/me/player/currently-playing');
+      if (res.status === 204) return null;
+      if (!res.ok) {
+        const error = new Error(`Spotify playback request failed: ${res.status}`);
+        error.status = res.status;
+        throw error;
       }
+      const data = await res.json();
+      if (data?.currently_playing_type === 'ad' || data?.is_ad || data?.item?.type === 'ad') {
+        return { ad: true, is_playing: Boolean(data.is_playing) };
+      }
+      if (!data?.item) return null;
+      return {
+        id: data.item.id,
+        name: data.item.name,
+        progress_ms: data?.progress_ms || 0,
+        duration_ms: data.item.duration_ms || 0,
+        image: data.item.album?.images?.[0]?.url || data.item.images?.[0]?.url || '',
+        is_playing: Boolean(data?.is_playing)
+      };
     }
 
-    // Lấy info bài hát đang phát (id, tên, progress_ms)
-    async function getCurrentTrackInfo(token) {
-      try {
-        const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.status === 204) return null;
-        if (!res.ok) throw new Error(`Spotify playback request failed: ${res.status}`);
-        const data = await res.json();
-        return {
-          id: data?.item?.id || null,
-          name: data?.item?.name || null,
-          progress_ms: data?.progress_ms || 0,
-          duration_ms: data?.item?.duration_ms || 0,
-          is_playing: Boolean(data?.is_playing)
-        };
-      } catch (err) {
-        console.error(err);
-        throw err;
-      }
-    }
-
-    let lyricData = null;
-    let currentTrackId = null;
-    let tokenGlobal = null;
-    let lyricClient = null;
-    let lyricAnchorMs = 0;
-    let lyricAnchorAt = 0;
-    let lyricDurationMs = 0;
-    let lyricPlaying = false;
-    let lyricTimelineTrackId = null;
-    let lyricPolledMs = null;
-    let lyricFrameId = null;
-    let lyricTargetLine = '';
-    let lyricFadeTimer = null;
-
-    // Hàm hiển thị lyric theo thời gian progress_ms từ spotify
     function updateLyricByProgress(progress_ms) {
       const lyricElem = document.getElementById('lyric');
       if (!lyricData || !lyricData.lyrics || lyricData.lyrics.length === 0) {
-        if (lyricFadeTimer !== null) {
-          clearTimeout(lyricFadeTimer);
-          lyricFadeTimer = null;
-        }
+        clearLyricFade();
         lyricTargetLine = '';
         lyricElem.textContent = '';
         return;
       }
 
-      // Tìm câu lyric phù hợp với progress_ms
-      // Lyric có startTimeMs, lấy câu lớn nhất có startTimeMs <= progress_ms
       let currentLine = '';
       for (let i = 0; i < lyricData.lyrics.length; i++) {
         const start = parseInt(lyricData.lyrics[i].startTimeMs, 10) || 0;
@@ -140,7 +136,6 @@
         }
       }
 
-      // Chỉ cập nhật nếu khác text đang hiển thị (giảm nhấp nháy)
       if (currentLine !== lyricTargetLine) {
         lyricTargetLine = currentLine;
         if (lyricFadeTimer !== null) clearTimeout(lyricFadeTimer);
@@ -200,82 +195,119 @@
 
     async function init() {
       const params = new URLSearchParams(window.location.search);
-      const cid = params.get('cid');
-      const cs = params.get('cs');
-      const rt = params.get('rt');
+      const hashSpDc = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('sp_dc') || '';
+      const hasUrlCookie = Boolean((params.get('sp_dc') || hashSpDc).trim());
+      let getTrackInfo = null;
+      let authErrorMessage = 'Re-authenticate Spotify with a fresh sp_dc cookie.';
 
-      let getTrackInfo;
-      if (cid && cs && rt) {
-        tokenGlobal = await getAccessToken(cid, cs, rt);
-        if (!tokenGlobal) {
-          document.body.innerHTML = '<p style="color:red;">❗ Không lấy được access token.</p>';
-          return;
+      if (!hasUrlCookie) {
+        const oauth = await import('./spotify/oauth.js');
+        if (oauth.hasOAuthSession()) {
+          try {
+            await oauth.getOAuthAccessToken();
+          } catch (err) {
+            showAuthError([400, 401, 403].includes(err?.status)
+              ? 'Spotify session expired. Reconnect with your Client ID.'
+              : err.message || 'Unable to connect to Spotify.');
+            return;
+          }
+          authErrorMessage = 'Spotify session expired. Reconnect with your Client ID.';
+          getTrackInfo = () => getOAuthTrackInfo(oauth.oauthFetch);
         }
-        getTrackInfo = () => getCurrentTrackInfo(tokenGlobal);
-      } else {
-        const [{ spotifyClient }, { requireSpotifyLogin }] = await Promise.all([
+      }
+
+      if (!getTrackInfo) {
+        const [{ spotifyClient }, { trySpotifyLogin }] = await Promise.all([
           import('./spotify/client.js'),
           import('./spotify/page.js')
         ]);
-        if (!(await requireSpotifyLogin())) return;
+        if (!(await trySpotifyLogin())) {
+          showAuthError(authErrorMessage);
+          return;
+        }
         lyricClient = spotifyClient;
         getTrackInfo = async () => {
-          try {
-            const data = await spotifyClient.getCurrentlyPlaying();
-            return {
-              id: data?.item?.id || null,
-              name: data?.item?.name || null,
-              progress_ms: data?.progress_ms || 0,
-              duration_ms: data?.item?.duration_ms || 0,
-              image: data?.item?.album?.images?.[0]?.url || data?.item?.images?.[0]?.url || '',
-              is_playing: Boolean(data?.is_playing)
-            };
-          } catch (err) {
-            console.error(err);
-            throw err;
+          const data = await spotifyClient.getCurrentlyPlaying();
+          if (data?.is_ad || data?.currently_playing_type === 'ad') {
+            return { ad: true, is_playing: Boolean(data?.is_playing) };
           }
+          return {
+            id: data?.item?.id || null,
+            name: data?.item?.name || null,
+            progress_ms: data?.progress_ms || 0,
+            duration_ms: data?.item?.duration_ms || 0,
+            image: data?.item?.album?.images?.[0]?.url || data?.item?.images?.[0]?.url || '',
+            is_playing: Boolean(data?.is_playing)
+          };
         };
       }
-
-      const POLL_PLAYING_MS = 444;
-      const POLL_IDLE_MS = 444;
-      const POLL_ERROR_MS = 444;
 
       async function checkCurrentTrackLoop() {
         let delay = POLL_ERROR_MS;
         try {
           const trackInfo = await getTrackInfo();
-          if (trackInfo && trackInfo.id) {
+          if (trackInfo?.ad) {
+            stopLyricTimeline();
+            clearLyricFade();
+            lyricTargetLine = '';
+            lyricDurationMs = 0;
+            currentTrackId = 'ad';
+            lyricData = null;
+            lyricLoadedTrackId = null;
+            lyricRetryAt = 0;
+            const lyricElem = document.getElementById('lyric');
+            lyricElem.style.opacity = 1;
+            lyricElem.style.color = '';
+            lyricElem.textContent = 'Spotify is playing an advertisement.';
+            document.title = 'Advertisement';
+            delay = POLL_IDLE_MS;
+          } else if (trackInfo && trackInfo.id) {
             if (trackInfo.id !== currentTrackId) {
               currentTrackId = trackInfo.id;
               lyricTargetLine = null;
+              lyricData = null;
+              lyricLoadedTrackId = null;
+              lyricRetryAt = 0;
               stopLyricTimeline();
-              lyricData = await fetchLyrics(currentTrackId, trackInfo.image);
+              document.getElementById('lyric').style.color = '';
+              document.getElementById('lyric').textContent = '';
+            }
 
-              // Cập nhật title web
-              document.title = lyricData?.title || trackInfo.name || "FlowApple // Lyric";
-            } else if (document.title === "FlowApple // Lyric") {
-              document.title = trackInfo.name || "FlowApple // Lyric";
+            if (lyricLoadedTrackId !== trackInfo.id && Date.now() >= lyricRetryAt) {
+              const loaded = await fetchLyrics(trackInfo.id, trackInfo.image);
+              if (loaded) {
+                lyricData = loaded;
+                lyricLoadedTrackId = trackInfo.id;
+              } else {
+                lyricData = null;
+                lyricRetryAt = Date.now() + LYRIC_RETRY_MS;
+              }
+              document.title = lyricData?.title || trackInfo.name || 'FlowApple // Lyric';
+            } else if (document.title === 'FlowApple // Lyric' || document.title === 'Advertisement') {
+              document.title = lyricData?.title || trackInfo.name || 'FlowApple // Lyric';
             }
 
             syncLyricTimeline(trackInfo);
             delay = trackInfo.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
           } else {
-            // Không có bài hát đang phát
             stopLyricTimeline();
-            if (lyricFadeTimer !== null) {
-              clearTimeout(lyricFadeTimer);
-              lyricFadeTimer = null;
-            }
+            clearLyricFade();
             lyricTargetLine = null;
             lyricDurationMs = 0;
-            document.getElementById('lyric').textContent = 'Không tìm thấy bài hát đang phát // Rate Limit Error';
-            document.title = "FlowApple // Lyric";
+            document.getElementById('lyric').style.color = '';
+            document.getElementById('lyric').textContent = 'Nothing playing right now.';
+            document.title = 'FlowApple // Lyric';
             currentTrackId = null;
             lyricData = null;
+            lyricLoadedTrackId = null;
+            lyricRetryAt = 0;
             delay = POLL_IDLE_MS;
           }
         } catch (err) {
+          if ([400, 401, 403].includes(err?.status)) {
+            showAuthError(authErrorMessage);
+            return;
+          }
           console.error(err);
         }
         setTimeout(checkCurrentTrackLoop, delay);

@@ -446,6 +446,11 @@
       .amuse-mode .amuse-wave span { animation: none; transform: scaleY(0.65); }
     }
 
+    .amuse-mode.is-paused .amuse-wave span {
+      animation: none;
+      transform: scaleY(0.3);
+    }
+
     .no-shadow #mainContainer {
       filter: none;
       box-shadow: none;
@@ -521,20 +526,30 @@
     const accentMatch = (urlParams.get("accent") || "").match(/^#?([0-9a-f]{6})$/i);
     const customAccent = accentMatch ? accentMatch[1].toLowerCase() : "";
     let hop = readIntParam("hop", 5, 0, 100);
-    const cid = urlParams.get("cid") || "";
-    const cs = urlParams.get("cs") || "";
-    let rt = urlParams.get("rt") || ""; 
 	let lastProgressMs = 0;
 	let idleCounter = 0;
-    let access_token = "";
     let currentState = false;
     let currentSongUri = "";
+    let currentAlbumArt = "";
     let lyricData = null;
     let currentTrackId = null;
+    let lyricLoadedTrackId = null;
+    let lyricLoadingTrackId = null;
+    let lyricRetryAt = 0;
+    let canvasLoadedTrackId = null;
+    let canvasLoadingTrackId = null;
+    let canvasRetryAt = 0;
+    let reauthShown = false;
     let spotifyCookieClient = null;
-    const POLL_PLAYING_MS = 444;
-    const POLL_IDLE_MS = 444;
-    const POLL_ERROR_MS = 444;
+    let oauthFetch = null;
+    const POLL_PLAYING_MS = 1000;
+    const POLL_IDLE_MS = 1000;
+    const POLL_ERROR_MS = 1000;
+    const LYRIC_RETRY_MS = 5000;
+    const CANVAS_RETRY_MS = 5000;
+    function setWavePaused(paused) {
+      document.documentElement.classList.toggle("is-paused", Boolean(paused));
+    }
     let timelineAnchorMs = 0;
     let timelineAnchorAt = 0;
     let timelineDurationMs = 0;
@@ -573,58 +588,36 @@
       applyAccentColors(color, brightenColor(color, 30));
     }
 
-    async function RefreshAccessToken() {
-      const body = new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: rt,
-        client_id: cid
-      });
-
-      const res = await fetch("https://accounts.spotify.com/api/token", {
-        method: "POST",
-        headers: {
-          Authorization: "Basic " + btoa(cid + ":" + cs),
-          "Content-Type": "application/x-www-form-urlencoded"
-        },
-        body: body.toString()
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        access_token = data.access_token;
-      }
-    }
-
     async function GetCurrentlyPlaying() {
       let delay = POLL_ERROR_MS;
       try {
-        const res = await fetch("https://api.spotify.com/v1/me/player/currently-playing", {
-          headers: { Authorization: `Bearer ${access_token}` }
-        });
-
+        const res = await oauthFetch("https://api.spotify.com/v1/me/player/currently-playing");
         if (res.status === 204) {
           delay = POLL_IDLE_MS;
         } else if (res.ok) {
           const data = await res.json();
           await UpdatePlayer(data);
           delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
-        } else if (res.status === 401) {
-          await RefreshAccessToken();
-          delay = POLL_PLAYING_MS;
+        } else {
+          const error = new Error(`Spotify request failed (${res.status}).`);
+          error.status = res.status;
+          throw error;
         }
-      } catch {
+      } catch (error) {
+        if ([400, 401, 403].includes(error?.status)) {
+          showReauth("Spotify Session Expired", "Reconnect with your Client ID");
+          return;
+        }
         delay = POLL_ERROR_MS;
       }
       setTimeout(GetCurrentlyPlaying, delay);
     }
 
-    let reauthShown = false;
-
-    function showReauth() {
+    function showReauth(title = "You Need Re Auth Spotify", detail = "Re-auth with a fresh sp_dc cookie") {
       if (reauthShown) return;
       reauthShown = true;
-      document.getElementById("songLabel").innerText = "You Need Re Auth Spotify";
-      document.getElementById("artistLabel").innerText = "Re-auth with a fresh sp_dc cookie";
+      document.getElementById("songLabel").innerText = title;
+      document.getElementById("artistLabel").innerText = detail;
       document.getElementById("progressBar").style.width = "0%";
       document.getElementById("progressTime").innerText = "0:00";
       document.getElementById("timeRemaining").innerText = "-0:00";
@@ -633,9 +626,17 @@
       lyricData = null;
       currentSongUri = "";
       currentTrackId = null;
+      currentAlbumArt = "";
+      lyricLoadedTrackId = null;
+      lyricLoadingTrackId = null;
+      lyricRetryAt = 0;
+      canvasLoadedTrackId = null;
+      canvasLoadingTrackId = null;
+      canvasRetryAt = 0;
       lyricTargetLine = null;
       timelineAnchorMs = 0;
       timelineDurationMs = 0;
+      setWavePaused(true);
       stopTimeline();
       updateLyricByProgress(0);
       renderTimeline();
@@ -668,6 +669,18 @@
       }
       spotifyCookieClient = spotifyClient;
       GetCurrentlyPlayingWithCookies(spotifyClient);
+    }
+
+    async function startOAuthMode() {
+      const oauth = await import('./spotify/oauth.js');
+      try {
+        await oauth.getOAuthAccessToken();
+      } catch {
+        showReauth("Spotify Session Expired", "Reconnect with your Client ID");
+        return;
+      }
+      oauthFetch = oauth.oauthFetch;
+      GetCurrentlyPlaying();
     }
 
     async function fetchLyrics(trackId, imageUrl = "") {
@@ -860,30 +873,57 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
 }
 
     async function UpdatePlayer(data) {
+    const isAd = Boolean(data?.is_ad || data?.currently_playing_type === "ad" || data?.item?.type === "ad");
+    if (isAd) {
+      lastProgressMs = 0;
+      idleCounter = 0;
+      document.getElementById("mainContainer").style.opacity = 1;
+      currentState = true;
+      document.getElementById("songLabel").innerText = "Advertisement";
+      document.getElementById("artistLabel").innerText = "Spotify is playing an ad";
+      document.getElementById("progressBar").style.width = "0%";
+      document.getElementById("progressTime").innerText = "0:00";
+      document.getElementById("timeRemaining").innerText = "-0:00";
+      currentSongUri = "spotify:ad";
+      currentTrackId = null;
+      lyricData = null;
+      lyricLoadedTrackId = null;
+      lyricLoadingTrackId = null;
+      lyricRetryAt = 0;
+      lyricTargetLine = null;
+      canvasLoadedTrackId = null;
+      canvasLoadingTrackId = null;
+      canvasRetryAt = 0;
+      setWavePaused(true);
+      stopTimeline();
+      const video = document.getElementById("canvasVideo");
+      if (video) { video.pause(); video.style.display = "none"; }
+      updateLyricByProgress(0);
+      return;
+    }
     if (!data || !data.item) {
     	console.warn("If you see this error, press F5.");
     	document.getElementById("mainContainer").style.opacity = 0;
    	currentState = false;
+   	setWavePaused(true);
     stopTimeline();
   	return;
   }
-  const isPlaying = data.is_playing;
+  const isPlaying = Boolean(data.is_playing);
   const songUri = data.item.uri;
   const trackId = data.item.id;
   const albumArt = data.item.album.images[0]?.url || "";
   const artistNames = data.item.artists.map(artist => artist.name).join(", ");
   const name = data.item.name;
+  setWavePaused(!isPlaying);
 
-  // --- BỔ SUNG LOGIC ẨN/HIỆN ---
   if (data.progress_ms === lastProgressMs) {
     idleCounter++;
   } else {
     idleCounter = 0;
     lastProgressMs = data.progress_ms;
-
-    // Nếu widget đang ẩn thì hiện lại
     if (!currentState) {
-      const main = document.getElementById("mainContainer").style.opacity = 1;
+      document.getElementById("mainContainer").style.opacity = 1;
       currentState = true;
     }
   }
@@ -891,82 +931,118 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
   if (hop > 0 && idleCounter >= hop) {
     document.getElementById("mainContainer").style.opacity = 0;
     currentState = false;
+    setWavePaused(true);
     stopTimeline();
-    return; // Không cập nhật UI tiếp khi ẩn
+    return;
   }
-  // --- END LOGIC ẨN/HIỆN ---
 
-  if (songUri !== currentSongUri) {
+  if (trackId !== currentTrackId) {
+    currentTrackId = trackId;
     currentSongUri = songUri;
-    if (!isPreviewMode) loadCanvasVideo(trackId);
-    updateThemeColor(albumArt);
+    lyricTargetLine = null;
+    lyricData = null;
+    lyricLoadedTrackId = null;
+    lyricLoadingTrackId = null;
+    lyricRetryAt = 0;
+    canvasLoadedTrackId = null;
+    canvasLoadingTrackId = null;
+    canvasRetryAt = 0;
+    if (!isPreviewMode) updateThemeColor(albumArt, trackId);
 
     const albumArtBox = document.getElementById("albumArtBox");
     albumArtBox.classList.remove("zooming");
-    void albumArtBox.offsetWidth; // Force reflow to re-trigger animation
+    void albumArtBox.offsetWidth;
     albumArtBox.classList.add("zooming");
-
-    if (trackId !== currentTrackId) {
-      currentTrackId = trackId;
-      lyricTargetLine = null;
-      lyricData = disableLyrics ? null : (isPreviewMode ? PREVIEW_LYRICS : await fetchLyrics(currentTrackId, albumArt));
-    }
   }
 
-  document.getElementById("albumArt").src = albumArt;
-  document.getElementById("albumArtBack").src = albumArt;
-  document.getElementById("backgroundImage").src = albumArt;
-  document.getElementById("backgroundImageBack").src = albumArt;
+  if (albumArt && albumArt !== currentAlbumArt) {
+    currentAlbumArt = albumArt;
+    document.getElementById("albumArt").src = albumArt;
+    document.getElementById("albumArtBack").src = albumArt;
+    document.getElementById("backgroundImage").src = albumArt;
+    document.getElementById("backgroundImageBack").src = albumArt;
+  }
 
   document.getElementById("songLabel").innerText = name;
   document.getElementById("artistLabel").innerText = artistNames;
 
-  syncTimeline(data.progress_ms, data.item.duration_ms, isPlaying, trackId);
+  if (disableLyrics) {
+    lyricData = null;
+    lyricLoadedTrackId = trackId;
+  } else if (isPreviewMode) {
+    lyricData = PREVIEW_LYRICS;
+    lyricLoadedTrackId = trackId;
+  } else if (lyricLoadedTrackId !== trackId && lyricLoadingTrackId !== trackId && Date.now() >= lyricRetryAt) {
+    lyricLoadingTrackId = trackId;
+    const requestTrackId = trackId;
+    fetchLyrics(requestTrackId, albumArt).then(result => {
+      if (requestTrackId !== currentTrackId) return;
+      lyricLoadingTrackId = null;
+      if (result) {
+        lyricData = result;
+        lyricLoadedTrackId = requestTrackId;
+      } else {
+        lyricData = null;
+        lyricRetryAt = Date.now() + LYRIC_RETRY_MS;
+      }
+      updateLyricByProgress(getTimelineProgressMs());
+    }).catch(() => {
+      if (requestTrackId !== currentTrackId) return;
+      lyricLoadingTrackId = null;
+      lyricRetryAt = Date.now() + LYRIC_RETRY_MS;
+    });
+  }
 
-  // Không cần thêm phần show ở đây vì đã xử lý trên khi progress thay đổi
+  if (!isPreviewMode && canvasLoadedTrackId !== trackId && canvasLoadingTrackId !== trackId && Date.now() >= canvasRetryAt) {
+    loadCanvasVideo(trackId);
+  }
+
+  syncTimeline(data.progress_ms, data.item.duration_ms, isPlaying, trackId);
 }
 
 
     async function loadCanvasVideo(trackId) {
       const video = document.getElementById("canvasVideo");
-
-      if (spotifyCookieClient) {
-        try {
-          const canvas = await spotifyCookieClient.getCanvas(trackId);
-          if (canvas?.url && (String(canvas.type || "").startsWith("VIDEO") || canvas.url.includes(".mp4"))) {
-            video.src = canvas.url;
-            video.style.display = "block";
-            video.play().catch(() => {});
-          } else {
-            video.pause();
-            video.src = "";
-            video.style.display = "none";
-          }
-        } catch {
-          video.pause();
-          video.src = "";
-          video.style.display = "none";
-        }
-        return;
-      }
-
-      const videoUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
-
-      try {
-        const res = await fetch(videoUrl, { method: 'HEAD' });
-        if (res.ok && res.headers.get("content-type")?.includes("video")) {
-          video.src = videoUrl;
+      if (trackId !== currentTrackId || canvasLoadingTrackId === trackId) return;
+      canvasLoadingTrackId = trackId;
+      let loaded = false;
+      const showVideo = src => {
+        if (trackId !== currentTrackId) return;
+        if (src) {
+          video.src = src;
           video.style.display = "block";
-          video.play();
+          video.play().catch(() => {});
         } else {
           video.pause();
           video.src = "";
           video.style.display = "none";
         }
+      };
+
+      try {
+        if (spotifyCookieClient) {
+          const canvas = await spotifyCookieClient.getCanvas(trackId);
+          if (trackId !== currentTrackId) return;
+          loaded = true;
+          const isVideo = canvas?.url && (String(canvas.type || "").startsWith("VIDEO") || canvas.url.includes(".mp4"));
+          showVideo(isVideo ? canvas.url : "");
+          return;
+        }
+
+        const videoUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
+        const res = await fetch(videoUrl, { method: "HEAD" });
+        if (trackId !== currentTrackId) return;
+        if (!res.ok && res.status !== 404 && res.status !== 204) throw new Error(`Canvas request failed (${res.status}).`);
+        loaded = true;
+        showVideo(res.ok && res.headers.get("content-type")?.includes("video") ? videoUrl : "");
       } catch {
-        video.pause();
-        video.src = "";
-        video.style.display = "none";
+        showVideo("");
+      } finally {
+        if (canvasLoadingTrackId === trackId) canvasLoadingTrackId = null;
+        if (trackId === currentTrackId) {
+          if (loaded) canvasLoadedTrackId = trackId;
+          else canvasRetryAt = Date.now() + CANVAS_RETRY_MS;
+        }
       }
     }
 
@@ -990,12 +1066,13 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
       document.getElementById("amuseTimeEnd").style.color = brightColor;
     }
 
-    function updateThemeColor(imageUrl) {
+    function updateThemeColor(imageUrl, trackId = currentTrackId) {
   if (customAccent && !useWidgetBg) return;
   const img = new Image();
   img.crossOrigin = "Anonymous";
   img.src = imageUrl;
   img.onload = function () {
+    if (trackId !== currentTrackId) return;
     try {
       const canvas = document.createElement("canvas");
       canvas.width = img.width;
@@ -1093,11 +1170,14 @@ function syncTimeline(progressMs, durationMs, isPlaying, trackId) {
 
     if (isPreviewMode) {
       UpdatePlayer(PREVIEW_TRACK);
-    } else if (cid && cs && rt) {
-      RefreshAccessToken();
-      GetCurrentlyPlaying();
     } else {
-      startCookieMode();
+      (async () => {
+        const hashSpDc = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("sp_dc") || "";
+        const hasUrlCookie = Boolean((urlParams.get("sp_dc") || hashSpDc).trim());
+        const oauth = await import("./spotify/oauth.js");
+        if (!hasUrlCookie && oauth.hasOAuthSession()) startOAuthMode();
+        else startCookieMode();
+      })();
     }
   </script>
 </body>

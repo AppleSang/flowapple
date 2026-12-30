@@ -25,10 +25,13 @@ export function showSpotifyLogin() {
     const run = async save => {
       const credentials = Object.fromEntries(new FormData(form));
       if (!credentials.sp_dc?.trim()) { status.textContent = 'Enter your sp_dc cookie.'; status.className = 'error'; return; }
+      credentials.sp_dc = credentials.sp_dc.trim();
       form.querySelectorAll('button').forEach(button => button.disabled = true);
       try {
-        if (save) await spotifyTokenManager.login(credentials); else await spotifyTokenManager.refresh(credentials);
-        const profile = await spotifyClient.getProfile();
+        const profile = save
+          ? await spotifyTokenManager.login(credentials, { verify: () => spotifyClient.getProfile(credentials) })
+          : await spotifyClient.getProfile(credentials);
+        if (!profile) return;
         status.textContent = save ? '' : 'Connection successful.';
         status.className = save ? '' : 'error';
         if (save) {

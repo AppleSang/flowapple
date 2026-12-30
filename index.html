@@ -198,7 +198,6 @@
       <img src="https://nuttylmao.github.io/spotify-widget/configure/logo.webp" alt="Spotify Logo" style="width: 200px;"><br><br>
       <form id="authForm">
         <input type="text" id="clientId" placeholder="Client ID" required><br>
-        <input type="text" id="clientSecret" placeholder="Client Secret" required><br>
         <button type="submit">Authorization</button>
       </form>
       <div class="cookie-login">
@@ -257,7 +256,7 @@
     </tr>
     <tr>
       <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">Redirect URIs</td>
-      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">https://applesang.github.io/flowapple/callback</td>
+      <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);"><code id="redirectUriHint"></code></td>
     </tr>
     <tr>
       <td style="padding: 8px; border: 1px solid rgba(255,255,255,0.2);">API/SDKs?</td>
@@ -268,19 +267,15 @@
       <div class="info-box">
   <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/client.png" alt="Box 3">
 
-        <p>Step 3: Click "View Client Secret"</p>
+        <p>Step 3: No Client Secret is needed. FlowApple uses PKCE.</p>
       </div>
       <div class="info-box">
         <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/clientid.png" alt="Box 4">
         <p>Step 4: Copy "Client ID" And Paste In "Client ID" </p>
       </div>
       <div class="info-box">
-        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/clientsecret.png" alt="Box 5">
-        <p>Step 5: Copy "Client Secrect" And Paste In "Client Secrect"</p>
-      </div>
-      <div class="info-box">
-        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/auth.png" alt="Box 6">
-        <p>Step 6: Click "Authorization" And Done!</p>
+        <img src="https://raw.githubusercontent.com/AppleSang/flowapple/refs/heads/main/texturepack/auth.png" alt="Box 5">
+        <p>Step 5: Click "Authorization" And Done!</p>
       </div>
     </div>
 
@@ -300,19 +295,31 @@
     </div>
   </div>
 
-  <script>
-    const redirectUri = 'https://applesang.github.io/flowapple/callback';
+  <script type="module">
+    import { createOAuthPending, saveOAuthPending, getOAuthRedirectUri } from './spotify/oauth.js';
 
-    document.getElementById('authForm').addEventListener('submit', (e) => {
+    document.getElementById('redirectUriHint').textContent = getOAuthRedirectUri();
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const clientId = document.getElementById('clientId').value.trim();
-      const clientSecret = document.getElementById('clientSecret').value.trim();
-
-      const state = btoa(JSON.stringify({ clientId, clientSecret }));
-      const scope = encodeURIComponent('user-read-playback-state user-read-currently-playing');
-
-      const url = `https://accounts.spotify.com/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scope}&state=${state}`;
-      window.location.href = url;
+      if (!clientId) return;
+      try {
+        const pending = await createOAuthPending(clientId);
+        saveOAuthPending(pending);
+        const query = new URLSearchParams({
+          client_id: clientId,
+          response_type: 'code',
+          redirect_uri: pending.redirectUri,
+          scope: 'user-read-playback-state user-read-currently-playing',
+          state: pending.state,
+          code_challenge: pending.challenge,
+          code_challenge_method: 'S256'
+        });
+        window.location.href = `https://accounts.spotify.com/authorize?${query}`;
+      } catch {
+        showErrorToast('Could not start Spotify login. Use HTTPS or localhost.');
+      }
     });
      function showErrorToast(message = 'Something error') {
       const container = document.getElementById('toastContainer');
@@ -360,9 +367,10 @@
       time: document.getElementById('cookieTrackTime')
     };
     const FALLBACK_ART = 'texturepack/icons8-music-heart-96.png';
-    const POLL_PLAYING_MS = 444;
-    const POLL_IDLE_MS = 444;
-    const POLL_ERROR_MS = 444;
+    const POLL_PLAYING_MS = 1000;
+    const POLL_IDLE_MS = 1000;
+    const POLL_ERROR_MS = 1000;
+    let currentTrackArt = '';
     let pollTimer = null;
     let cookiePollActive = false;
     let pollRun = 0;
@@ -386,6 +394,14 @@
         trackFields.time.textContent = '';
         return;
       }
+      if (data?.is_ad || data?.currently_playing_type === 'ad') {
+        trackFields.art.hidden = true;
+        trackFields.status.textContent = 'Advertisement playing';
+        trackFields.name.textContent = 'Spotify ad';
+        trackFields.artists.textContent = '';
+        trackFields.time.textContent = '';
+        return;
+      }
       if (!data?.item) {
         trackFields.art.hidden = true;
         trackFields.status.textContent = 'Nothing playing right now.';
@@ -396,7 +412,10 @@
       }
       const image = data.item.album?.images?.[0]?.url || data.item.images?.[0]?.url;
       trackFields.art.hidden = !image;
-      if (image) trackFields.art.src = image;
+      if (image && image !== currentTrackArt) {
+        currentTrackArt = image;
+        trackFields.art.src = image;
+      }
       trackFields.status.textContent = data.is_playing ? `Now playing on ${data.device?.name || 'Spotify'}` : 'Paused';
       trackFields.name.textContent = data.item.name || '';
       trackFields.artists.textContent = (data.item.artists || []).map(artist => artist.name).filter(Boolean).join(', ');
@@ -419,6 +438,10 @@
         delay = data?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
       } catch (error) {
         renderNowPlaying(null, error.message || 'Could not load playback.');
+        if ([401, 403].includes(error.status)) {
+          stopCookiePolling();
+          return;
+        }
       }
       if (cookiePollActive && run === pollRun) {
         pollTimer = setTimeout(refreshCookieNowPlaying, delay);
@@ -450,8 +473,11 @@
       cookieAccount.hidden = true;
       setCookieStatus('Checking cookies with Spotify...', true);
       try {
-        await spotifyTokenManager.login(credentials);
-        const profile = await spotifyClient.getProfile();
+        const profile = await spotifyTokenManager.login(credentials, {
+          verify: () => spotifyClient.getProfile(credentials)
+        });
+        if (!profile) return;
+        currentTrackArt = '';
         updateDashboardLink();
         setCookieStatus('Logged in with Spotify cookies.', true);
         await showCookieAccount(profile);
@@ -473,10 +499,11 @@
     const dumpCookieButton = document.getElementById('dumpCookieButton');
     const dumpCookiePopup = document.getElementById('dumpCookiePopup');
     const dumpCookieVideo = document.getElementById('dumpCookieVideo');
+    const callbackUrl = new URL('callback.html', location.href).href;
     const dumpCookieScript = `(() => {
   const match = document.cookie.match(/(?:^|;\\s*)sp_dc=([^;]+)/);
   const spDc = match ? match[1] : prompt('sp_dc is HttpOnly. Copy it from DevTools > Application > Cookies > open.spotify.com, then paste it here:');
-  if (spDc) location.href = 'https://applesang.github.io/flowapple/callback.html?sp_dc=' + encodeURIComponent(spDc.trim());
+  if (spDc) location.href = ${JSON.stringify(callbackUrl)} + '?sp_dc=' + encodeURIComponent(spDc.trim());
 })();`;
 
     dumpCookieButton.addEventListener('click', async () => {

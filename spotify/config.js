@@ -15,15 +15,6 @@ export function getApiBase() {
   return isStaticHosting() ? DEFAULT_REMOTE_API : '';
 }
 
-export function setApiBase(value) {
-  const clean = String(value || '').trim().replace(/\/+$/, '');
-  try {
-    if (clean) localStorage.setItem(API_BASE_KEY, clean);
-    else localStorage.removeItem(API_BASE_KEY);
-  } catch { /* ignore */ }
-  return getApiBase();
-}
-
 export function apiUrl(path) {
   return `${getApiBase()}${path}`;
 }

@@ -476,6 +476,7 @@
       const url = new URL('player.html', window.location.href);
       const params = new URLSearchParams(window.location.search);
       for (const key of DESIGN_KEYS) params.delete(key);
+      for (const key of ['cid', 'cs', 'rt']) params.delete(key);
 
       const art = Number(elements.artSize.value);
       const radius = Number(elements.cornerRadius.value);
@@ -493,6 +494,10 @@
       if (elements.noBg.checked) params.set('bg', '0');
       if (hop !== 5) params.set('hop', String(hop));
       if (includePreview) params.set('preview', '1');
+      if (!params.get('sp_dc')) {
+        const spDc = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('sp_dc')?.trim();
+        if (spDc) params.set('sp_dc', spDc);
+      }
 
       url.search = params.toString();
       url.hash = '';

@@ -57,170 +57,200 @@
   <script>
     let lastTrackId = null;
     let isAnimating = false;
+    let oauthFetch = null;
+    const POLL_PLAYING_MS = 1000;
+    const POLL_IDLE_MS = 1000;
+    const POLL_ERROR_MS = 1000;
+    const player = document.getElementById('player');
 
-    async function getAccessToken(cid, cs, rt) {
-      const creds = btoa(`${cid}:${cs}`);
-      const res = await fetch('https://accounts.spotify.com/api/token', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Basic ${creds}`,
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body: `grant_type=refresh_token&refresh_token=${rt}`
-      });
-      const data = await res.json();
-      return data.access_token;
+    function showMessage(message, isError = false) {
+      const p = document.createElement('p');
+      p.textContent = message;
+      p.style.cssText = `color:${isError ? '#ff5c5c' : '#1DB954'};text-shadow:0 1px 4px #000;font:600 20px Arial,sans-serif;text-align:center;padding:20px;`;
+      player.replaceChildren(p);
     }
 
-    const POLL_PLAYING_MS = 444;
-    const POLL_IDLE_MS = 444;
-    const POLL_ERROR_MS = 444;
-
-    async function getCurrentTrack(accessToken) {
-      const res = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-
-      if (res.status === 204 || res.status === 401) return null;
-
-      const data = await res.json();
-      if (!data?.item) return null;
-
-      return { id: data.item.id, name: data.item.name, is_playing: Boolean(data.is_playing) };
+    function showAuthError(message) {
+      player.style.transform = 'translate(-50%, -50%) scale(1)';
+      player.style.opacity = '1';
+      showMessage(message, true);
     }
 
-    async function updateMedia(trackId, trackName, accessToken, albumArtOverride = '', cookieClient = null) {
-  if (trackId === lastTrackId || !trackId || isAnimating) return;
-  isAnimating = true;
-
-  document.title = trackName;
-  const player = document.getElementById('player');
-
-  try {
-    player.classList.add('zoom-out');
-    await new Promise(r => setTimeout(r, 400));
-    player.classList.remove('zoom-out');
-
-    // 1️⃣ Lấy album art mặc định từ Spotify
-    let albumArt = albumArtOverride;
-    if (!albumArt) {
-      const resTrack = await fetch(`https://api.spotify.com/v1/tracks/${trackId}`, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const trackData = await resTrack.json();
-      albumArt = trackData?.album?.images?.[0]?.url || '';
+    function showAd() {
+      if (lastTrackId === 'ad') return;
+      lastTrackId = 'ad';
+      document.title = 'Advertisement';
+      player.style.transform = 'translate(-50%, -50%) scale(1)';
+      player.style.opacity = '1';
+      showMessage('Spotify is playing an ad');
     }
 
-    // Tạm thời hiển thị album art
-    player.innerHTML = `<img src="${albumArt}" alt="Album art" />`;
+    function setMediaElement(tag, src) {
+      const element = document.createElement(tag);
+      element.src = src;
+      if (tag === 'video') {
+        element.autoplay = true;
+        element.muted = true;
+        element.loop = true;
+        element.playsInline = true;
+        element.style.background = 'transparent';
+        element.play?.().catch(() => {});
+      } else {
+        element.alt = 'Album art';
+      }
+      player.replaceChildren(element);
+    }
 
-    if (cookieClient) {
-      let canvas = null;
+    async function updateMedia(trackId, trackName, albumArtOverride = '', cookieClient = null, useOAuth = false) {
+      if (trackId === lastTrackId || !trackId || isAnimating) return;
+      isAnimating = true;
+      document.title = trackName;
+
       try {
-        canvas = await cookieClient.getCanvas(trackId);
-      } catch (err) {
-        console.warn(err);
-      }
-      if (canvas?.url) {
-        const isVideo = String(canvas.type || '').startsWith('VIDEO') || canvas.url.includes('.mp4');
-        player.innerHTML = isVideo
-          ? `
-        <video src="${canvas.url}" autoplay muted loop playsinline
-          style="background:transparent"
-          onerror="console.error('❌ Canvas video failed to load')"></video>
-      `
-          : `<img src="${canvas.url}" alt="Canvas" />`;
-      }
-    } else {
-      // 2️⃣ Kiểm tra canvas từ spotify-fetcher
-      const canvasUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
-      const headRes = await fetch(canvasUrl, { method: 'HEAD' });
-      const contentType = headRes.headers.get('Content-Type');
+        player.classList.add('zoom-out');
+        await new Promise(r => setTimeout(r, 400));
+        player.classList.remove('zoom-out');
 
-      // 3️⃣ Nếu có video/gif thì thay thế album art
-      if (contentType && (contentType.includes('video') || contentType.includes('gif'))) {
-        player.innerHTML = `
-        <video src="${canvasUrl}" autoplay muted loop playsinline
-          style="background:transparent"
-          onerror="console.error('❌ Canvas video failed to load')"></video>
-      `;
+        let albumArt = albumArtOverride;
+        if (!albumArt && useOAuth) {
+          const resTrack = await oauthFetch(`https://api.spotify.com/v1/tracks/${trackId}`);
+          if (!resTrack.ok) {
+            const error = new Error(`Spotify request failed (${resTrack.status}).`);
+            error.status = resTrack.status;
+            throw error;
+          }
+          const trackData = await resTrack.json();
+          albumArt = trackData?.album?.images?.[0]?.url || '';
+        }
+
+        if (albumArt) setMediaElement('img', albumArt);
+
+        if (cookieClient) {
+          const canvas = await cookieClient.getCanvas(trackId);
+          if (canvas?.url) {
+            const isVideo = String(canvas.type || '').startsWith('VIDEO') || canvas.url.includes('.mp4');
+            setMediaElement(isVideo ? 'video' : 'img', canvas.url);
+          }
+        } else {
+          const canvasUrl = `https://spotify-fetcher-orpin.vercel.app/canvas?trackId=${trackId}`;
+          const headRes = await fetch(canvasUrl, { method: 'HEAD' });
+          if (!headRes.ok && headRes.status !== 404 && headRes.status !== 204) {
+            throw new Error(`Canvas request failed (${headRes.status}).`);
+          }
+          const contentType = headRes.headers.get('Content-Type') || '';
+          if (contentType.includes('video')) setMediaElement('video', canvasUrl);
+          else if (contentType.includes('gif')) setMediaElement('img', canvasUrl);
+        }
+
+        player.style.transition = 'transform 0.4s ease, opacity 0.4s ease';
+        player.style.transform = 'translate(-50%, -50%) scale(1)';
+        player.style.opacity = '1';
+        await new Promise(r => setTimeout(r, 400));
+        player.style.transition = '';
+        lastTrackId = trackId;
+      } catch (error) {
+        console.error('Error updating media:', error);
+        player.classList.remove('zoom-out');
+        player.style.transition = '';
+        player.style.transform = 'translate(-50%, -50%) scale(1)';
+        player.style.opacity = '1';
+        if ([401, 403].includes(error?.status)) throw error;
+      } finally {
+        isAnimating = false;
       }
     }
-
-    // Hiệu ứng zoom-in
-    player.style.transition = 'transform 0.4s ease, opacity 0.4s ease';
-    player.style.transform = 'translate(-50%, -50%) scale(1)';
-    player.style.opacity = '1';
-    await new Promise(r => setTimeout(r, 400));
-    player.style.transition = '';
-
-    lastTrackId = trackId;
-  } catch (err) {
-    console.error("🔥 Error updating media:", err);
-  } finally {
-    isAnimating = false;
-  }
-}
-
 
     async function initCookieMode() {
-      const [{ spotifyClient }, { requireSpotifyLogin }] = await Promise.all([
+      const [{ spotifyClient }, { trySpotifyLogin }] = await Promise.all([
         import('./spotify/client.js'),
         import('./spotify/page.js')
       ]);
-      if (!(await requireSpotifyLogin())) return;
+      if (!(await trySpotifyLogin())) {
+        showAuthError('Re-authenticate Spotify with a fresh sp_dc cookie.');
+        return;
+      }
       const update = async () => {
         let delay = POLL_ERROR_MS;
         try {
           const now = await spotifyClient.getCurrentlyPlaying();
-          if (now?.item) {
+          if (now?.is_ad || now?.currently_playing_type === 'ad') {
+            showAd();
+            delay = POLL_IDLE_MS;
+          } else if (now?.item) {
             const albumArt = now.item.album?.images?.[0]?.url || now.item.images?.[0]?.url || '';
-            await updateMedia(now.item.id, now.item.name, null, albumArt, spotifyClient);
+            await updateMedia(now.item.id, now.item.name, albumArt, spotifyClient);
+            delay = now.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
+          } else {
+            delay = POLL_IDLE_MS;
           }
-          delay = now?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
         } catch (error) {
+          if ([401, 403].includes(error?.status)) {
+            showAuthError('Re-authenticate Spotify with a fresh sp_dc cookie.');
+            return;
+          }
           console.warn(error.message);
         }
         setTimeout(update, delay);
       };
-      await update();
+      update();
     }
 
-    async function init() {
-      const params = new URLSearchParams(window.location.search);
-      const cid = params.get('cid');
-      const cs = params.get('cs');
-      const rt = params.get('rt');
-
-      if (!cid || !cs || !rt) {
-        await initCookieMode();
+    async function initOAuthMode(oauth) {
+      oauthFetch = oauth.oauthFetch;
+      try {
+        await oauth.getOAuthAccessToken();
+      } catch (error) {
+        showAuthError([400, 401, 403].includes(error?.status)
+          ? 'Spotify session expired. Reconnect with your Client ID.'
+          : error.message || 'Unable to connect to Spotify.');
         return;
       }
-
-      const token = await getAccessToken(cid, cs, rt);
-      if (!token) {
-        document.body.innerHTML = `
-          <p style="color:red; text-align:center; margin-top:20px;">
-            ❗ Error getting access token.
-          </p>`;
-        return;
-      }
-
       const poll = async () => {
         let delay = POLL_ERROR_MS;
         try {
-          const track = await getCurrentTrack(token);
-          if (track) {
-            await updateMedia(track.id, track.name, token);
+          const res = await oauth.oauthFetch('https://api.spotify.com/v1/me/player/currently-playing');
+          if (res.status === 204) {
+            delay = POLL_IDLE_MS;
+          } else if (res.ok) {
+            const data = await res.json();
+            if (data?.currently_playing_type === 'ad' || data?.is_ad || data?.item?.type === 'ad') {
+              showAd();
+              delay = POLL_IDLE_MS;
+            } else if (data?.item) {
+              await updateMedia(data.item.id, data.item.name, '', null, true);
+              delay = data.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
+            } else {
+              delay = POLL_IDLE_MS;
+            }
+          } else {
+            const error = new Error(`Spotify request failed (${res.status}).`);
+            error.status = res.status;
+            throw error;
           }
-          delay = track?.is_playing ? POLL_PLAYING_MS : POLL_IDLE_MS;
         } catch (error) {
+          if ([400, 401, 403].includes(error?.status)) {
+            showAuthError('Spotify session expired. Reconnect with your Client ID.');
+            return;
+          }
           console.warn(error.message);
         }
         setTimeout(poll, delay);
       };
       poll();
+    }
 
+    async function init() {
+      const params = new URLSearchParams(window.location.search);
+      const hashSpDc = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('sp_dc') || '';
+      const hasUrlCookie = Boolean((params.get('sp_dc') || hashSpDc).trim());
+      if (!hasUrlCookie) {
+        const oauth = await import('./spotify/oauth.js');
+        if (oauth.hasOAuthSession()) {
+          initOAuthMode(oauth);
+          return;
+        }
+      }
+      initCookieMode();
     }
 
     init();
