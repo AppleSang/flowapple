@@ -322,3 +322,16 @@ test('pages avoid hard-coded author callbacks and secret URL parameters; designe
   assert.match(design, /new URLSearchParams\(window\.location\.hash\.replace\(\/\^#\/, ''\)\)\.get\('sp_dc'\)/);
   assert.match(design, /params\.set\('sp_dc', spDc\)/);
 });
+
+test('amuse progress and wave ease for 200ms when seeking or stopping', () => {
+  const player = fs.readFileSync(new URL('./player.html', import.meta.url), 'utf8');
+  const rule = selector => {
+    const start = player.indexOf(`${selector} {`);
+    assert.notEqual(start, -1, `missing CSS rule: ${selector}`);
+    return player.slice(start, player.indexOf('}', start));
+  };
+  assert.match(rule('.amuse-mode #progressBar'), /transition:\s*width\s+200ms\b/);
+  assert.match(rule('.amuse-mode .amuse-wave span'), /transition:\s*transform\s+200ms\b/);
+  assert.match(rule('.amuse-mode.is-paused .amuse-wave span'), /animation:\s*none/);
+  assert.match(rule('.amuse-mode.is-paused .amuse-wave span'), /transform:\s*scaleY\(0\.3\)/);
+});
