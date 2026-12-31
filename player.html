@@ -142,7 +142,7 @@
 }
 
 /* Khoảng cách hợp lý giữa các thành phần khi không có lyric */
-.song-info-no-lyric #artistLabel {
+.song-info-no-lyric #artistMarquee {
   margin-top: 6px;
   margin-bottom: 6px;
 }
@@ -160,12 +160,19 @@
       z-index: -1;
     }
 
+    #artistMarquee {
+      position: relative;
+      overflow: hidden;
+    }
+
     #artistLabel {
+      width: max-content;
+      min-width: 100%;
+      white-space: nowrap;
+      transform: translateX(0);
+      will-change: transform;
       color: color-mix(in srgb, var(--accent-color) 90%, white);
       text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
     #artistLabel {
@@ -331,14 +338,17 @@
       text-shadow: none;
     }
 
-    .amuse-mode #artistLabel {
+    .amuse-mode #artistMarquee {
       box-sizing: border-box;
       height: 30px;
       margin: 0;
       padding: 2px 14px 8px;
       line-height: 20px;
-      font-size: 15px;
       background: transparent;
+    }
+
+    .amuse-mode #artistLabel {
+      font-size: 15px;
       color: #d4cec8;
       text-align: left;
       text-shadow: none;
@@ -491,7 +501,9 @@
           <div class="applebox" id="marqueeContainer">
           <div class="applesong" id="songLabel">You Need Re Auth Spotify</div>
         </div>
-          <div id="artistLabel">To Use This Widget</div>
+          <div id="artistMarquee">
+            <div id="artistLabel">To Use This Widget</div>
+          </div>
           <div id="times">
             <div id="progressTime">0:00</div>
             <div id="timeRemaining">-0:00</div>
@@ -711,56 +723,59 @@
       }
     }
 
-    const marqueeBox = document.getElementById("marqueeContainer");
-    const marqueeLabel = document.getElementById("songLabel");
     const MARQUEE_MS_PER_PX = 50;
     const MARQUEE_HOLD_MS = 1000;
-    let marqueeTimer = null;
-    let marqueeRun = 0;
 
-    function restartMarquee() {
-      marqueeRun++;
-      if (marqueeTimer !== null) {
-        clearTimeout(marqueeTimer);
-        marqueeTimer = null;
+    function setupMarquee(box, label) {
+      let timer = null;
+      let run = 0;
+      function restart() {
+        run++;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        label.style.transition = "none";
+        label.style.transform = "translateX(0)";
+        if (box.clientWidth <= 0) return;
+
+        const boxStyle = getComputedStyle(box);
+        const availableWidth = box.clientWidth
+          - (parseFloat(boxStyle.paddingLeft) || 0)
+          - (parseFloat(boxStyle.paddingRight) || 0);
+        const distance = Math.max(0, label.scrollWidth - availableWidth);
+        if (distance < 1) return;
+
+        const duration = Math.max(1, Math.round(distance * MARQUEE_MS_PER_PX));
+        const currentRun = run;
+        const wait = (ms, step) => {
+          timer = setTimeout(() => {
+            timer = null;
+            if (currentRun !== run) return;
+            step();
+          }, ms);
+        };
+        const move = (x, next) => {
+          label.style.transition = `transform ${duration}ms linear`;
+          label.style.transform = `translateX(${x}px)`;
+          wait(duration + MARQUEE_HOLD_MS, next);
+        };
+        wait(MARQUEE_HOLD_MS, () => move(-distance, () => move(0, restart)));
       }
-      marqueeLabel.style.transition = "none";
-      marqueeLabel.style.transform = "translateX(0)";
-      if (marqueeBox.clientWidth <= 0) return;
 
-      const boxStyle = getComputedStyle(marqueeBox);
-      const availableWidth = marqueeBox.clientWidth
-        - (parseFloat(boxStyle.paddingLeft) || 0)
-        - (parseFloat(boxStyle.paddingRight) || 0);
-      const distance = Math.max(0, marqueeLabel.scrollWidth - availableWidth);
-      if (distance < 1) return;
-
-      const duration = Math.max(1, Math.round(distance * MARQUEE_MS_PER_PX));
-      const run = marqueeRun;
-      const wait = (ms, step) => {
-        marqueeTimer = setTimeout(() => {
-          marqueeTimer = null;
-          if (run !== marqueeRun) return;
-          step();
-        }, ms);
-      };
-      const move = (x, next) => {
-        marqueeLabel.style.transition = `transform ${duration}ms linear`;
-        marqueeLabel.style.transform = `translateX(${x}px)`;
-        wait(duration + MARQUEE_HOLD_MS, next);
-      };
-      wait(MARQUEE_HOLD_MS, () => move(-distance, () => move(0, restartMarquee)));
+      let text = label.textContent;
+      new MutationObserver(() => {
+        const nextText = label.textContent;
+        if (nextText === text) return;
+        text = nextText;
+        restart();
+      }).observe(label, { childList: true, characterData: true, subtree: true });
+      window.addEventListener("resize", restart);
+      restart();
     }
 
-    let marqueeText = marqueeLabel.textContent;
-    new MutationObserver(() => {
-      const nextText = marqueeLabel.textContent;
-      if (nextText === marqueeText) return;
-      marqueeText = nextText;
-      restartMarquee();
-    }).observe(marqueeLabel, { childList: true, characterData: true, subtree: true });
-    window.addEventListener("resize", restartMarquee);
-    restartMarquee();
+    setupMarquee(document.getElementById("marqueeContainer"), document.getElementById("songLabel"));
+    setupMarquee(document.getElementById("artistMarquee"), document.getElementById("artistLabel"));
 function updateLyricByProgress(progress_ms) {
   const lyricElem = document.getElementById('lyric');
   const songInfoElem = document.getElementById('songInfo');
