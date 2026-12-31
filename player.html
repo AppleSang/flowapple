@@ -752,7 +752,13 @@
       wait(MARQUEE_HOLD_MS, () => move(-distance, () => move(0, restartMarquee)));
     }
 
-    new MutationObserver(restartMarquee).observe(marqueeLabel, { childList: true, characterData: true, subtree: true });
+    let marqueeText = marqueeLabel.textContent;
+    new MutationObserver(() => {
+      const nextText = marqueeLabel.textContent;
+      if (nextText === marqueeText) return;
+      marqueeText = nextText;
+      restartMarquee();
+    }).observe(marqueeLabel, { childList: true, characterData: true, subtree: true });
     window.addEventListener("resize", restartMarquee);
     restartMarquee();
 function updateLyricByProgress(progress_ms) {
