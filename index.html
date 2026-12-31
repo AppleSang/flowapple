@@ -183,6 +183,17 @@
     .dump-popup-content p { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: #ddd; }
     .dump-popup-content video { display: block; width: 100%; max-height: 65vh; margin-top: 12px; border-radius: 10px; background: #000; }
     .dump-popup-content button { margin-top: 14px; }
+    .plan-popup { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.78); backdrop-filter: blur(10px); }
+    .plan-popup[hidden] { display: none; }
+    .plan-popup-content { width: min(100%, 440px); padding: 28px 24px; border: 1px solid rgba(255,255,255,.12); border-radius: 16px; background: #181818; color: #fff; text-align: center; box-shadow: 0 20px 60px #000; }
+    .plan-popup-content h2 { margin: 0 0 10px; font-size: 24px; }
+    .plan-popup-content p { margin: 0; color: #c9c9c9; font-size: 14px; line-height: 1.5; }
+    .plan-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
+    .plan-options button { margin-top: 0; padding: 12px 10px; font-weight: 700; }
+    .plan-options button[data-plan="premium"] { background: #333; }
+    .plan-options button[data-plan="premium"]:hover { background: #444; }
+    .plan-free #authForm, .plan-free .info-boxes { display: none; }
+    .plan-free .cookie-login { margin-top: 0; padding-top: 0; border-top: none; }
   </style>
 </head>
 <body>
@@ -285,6 +296,17 @@
     </div>
   </div>
 
+  <div id="planPrompt" class="plan-popup" role="dialog" aria-modal="true" aria-labelledby="planPromptTitle" aria-describedby="planPromptDesc">
+    <div class="plan-popup-content">
+      <h2 id="planPromptTitle">Which Spotify account do you use?</h2>
+      <p id="planPromptDesc">Freemium shows only the sp_dc cookie login. Premium shows both the sp_dc login and OAuth Client ID setup.</p>
+      <div class="plan-options">
+        <button type="button" data-plan="free">Freemium</button>
+        <button type="button" data-plan="premium">Premium</button>
+      </div>
+    </div>
+  </div>
+
   <div id="dumpCookiePopup" class="dump-popup" role="dialog" aria-modal="true" aria-labelledby="dumpCookieTitle" hidden>
     <div class="dump-popup-content">
       <h3 id="dumpCookieTitle">Dump Cookie</h3>
@@ -299,6 +321,16 @@
     import { createOAuthPending, saveOAuthPending, getOAuthRedirectUri } from './spotify/oauth.js';
 
     document.getElementById('redirectUriHint').textContent = getOAuthRedirectUri();
+
+    const planPrompt = document.getElementById('planPrompt');
+    planPrompt.querySelectorAll('[data-plan]').forEach(button => {
+      button.addEventListener('click', () => {
+        const isFree = button.dataset.plan === 'free';
+        document.documentElement.classList.toggle('plan-free', isFree);
+        document.documentElement.classList.toggle('plan-premium', !isFree);
+        planPrompt.hidden = true;
+      });
+    });
 
     document.getElementById('authForm').addEventListener('submit', async (e) => {
       e.preventDefault();
