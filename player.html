@@ -173,6 +173,8 @@
       font-weight: 400;
     }
     .applesong {
+      width: max-content;
+      min-width: 100%;
       white-space: nowrap;
       top: 0;
       transform: translateX(0);
@@ -709,31 +711,50 @@
       }
     }
 
-     const container = document.getElementById("marqueeContainer");
-    const text = document.getElementById("songLabel");
+    const marqueeBox = document.getElementById("marqueeContainer");
+    const marqueeLabel = document.getElementById("songLabel");
+    const MARQUEE_MS_PER_PX = 50;
+    const MARQUEE_HOLD_MS = 1000;
+    let marqueeTimer = null;
+    let marqueeRun = 0;
 
-    let direction = -1;
-
-    function animate() {
-      const containerWidth = container.offsetWidth;
-      const textWidth = text.scrollWidth;
-
-      if (textWidth <= containerWidth) {
-        text.style.transition = "none";
-        text.style.transform = "translateX(0)";
-        return;
+    function restartMarquee() {
+      marqueeRun++;
+      if (marqueeTimer !== null) {
+        clearTimeout(marqueeTimer);
+        marqueeTimer = null;
       }
+      marqueeLabel.style.transition = "none";
+      marqueeLabel.style.transform = "translateX(0)";
+      if (marqueeBox.clientWidth <= 0) return;
 
-      const distance = textWidth - containerWidth;
-      const duration = distance * 40;
+      const boxStyle = getComputedStyle(marqueeBox);
+      const availableWidth = marqueeBox.clientWidth
+        - (parseFloat(boxStyle.paddingLeft) || 0)
+        - (parseFloat(boxStyle.paddingRight) || 0);
+      const distance = Math.max(0, marqueeLabel.scrollWidth - availableWidth);
+      if (distance < 1) return;
 
-      direction *= -1;
-      text.style.transition = `transform ${duration}ms linear`;
-      text.style.transform = `translateX(${direction === -1 ? -distance : 0}px)`;
+      const duration = Math.max(1, Math.round(distance * MARQUEE_MS_PER_PX));
+      const run = marqueeRun;
+      const wait = (ms, step) => {
+        marqueeTimer = setTimeout(() => {
+          marqueeTimer = null;
+          if (run !== marqueeRun) return;
+          step();
+        }, ms);
+      };
+      const move = (x, next) => {
+        marqueeLabel.style.transition = `transform ${duration}ms linear`;
+        marqueeLabel.style.transform = `translateX(${x}px)`;
+        wait(duration + MARQUEE_HOLD_MS, next);
+      };
+      wait(MARQUEE_HOLD_MS, () => move(-distance, () => move(0, restartMarquee)));
     }
 
-    animate();
-    setInterval(animate, 2000);
+    new MutationObserver(restartMarquee).observe(marqueeLabel, { childList: true, characterData: true, subtree: true });
+    window.addEventListener("resize", restartMarquee);
+    restartMarquee();
 function updateLyricByProgress(progress_ms) {
   const lyricElem = document.getElementById('lyric');
   const songInfoElem = document.getElementById('songInfo');
